@@ -1,0 +1,180 @@
+# Scaleezy Logistics Backend
+# ------------------------------
+
+Asynchronous, high-performance logistics and multi-carrier management service for Scaleezy Boutique CRM, built with **FastAPI** and **Uvicorn**.
+
+---
+
+## 📁 Project Structure
+
+```text
+Scaleezy-Logistic/
+├── src/
+│   └── server.py          # FastAPI application entrypoint
+├── requirements.txt       # Project dependencies
+└── README.md              # Project documentation
+```
+
+---
+
+## ⚙️ Prerequisites
+
+- **Python 3.10+** installed
+- Terminal: PowerShell, Command Prompt, or Bash
+
+---
+
+## 🚀 Setup and Installation
+
+### 1. Navigate to the Project Directory
+
+```bash
+cd C:\Project_folder\Scaleezy\Scaleezy-Logistic
+```
+
+Replace the example path with your actual project directory.
+
+### 2. Create and Activate the Virtual Environment
+
+**Windows — PowerShell:**
+
+```powershell
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+```
+
+If PowerShell blocks script execution, run:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+Then activate the environment again.
+
+**Windows — Command Prompt:**
+
+```cmd
+python -m venv venv
+venv\Scripts\activate.bat
+```
+
+**macOS / Linux:**
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+```
+
+### 3. Install Dependencies
+
+If `requirements.txt` already contains the project dependencies, run:
+
+```bash
+pip install -r requirements.txt
+```
+
+Otherwise, install the required packages:
+
+```bash
+pip install fastapi "uvicorn[standard]" httpx pydantic-settings
+```
+
+To save the currently installed packages to `requirements.txt`:
+
+```bash
+pip freeze > requirements.txt
+```
+
+---
+
+## 🏃 Running the Development Server
+
+Make sure the virtual environment is activated and your terminal is in the project root directory (`Scaleezy-Logistic/`).
+
+Start the server using:
+
+```bash
+uvicorn src.server:app --reload --port 8001
+```
+
+If the `uvicorn` command is not recognized, use:
+
+```bash
+python -m uvicorn src.server:app --reload --port 8001
+```
+
+### Command Explanation
+
+- `src.server:app` — Loads the `app` instance from `src/server.py`.
+- `--reload` — Automatically restarts the development server when code changes.
+- `--port 8001` — Runs the logistics backend on port `8001`, separate from the main CRM backend if it uses port `8000`.
+
+When the server starts successfully, the terminal should display a message indicating that Uvicorn is running on `http://127.0.0.1:8001`.
+
+---
+
+## 🌐 API Verification and Documentation
+
+Once the server is running, open the following URLs in your browser.
+
+| Endpoint | URL | Description |
+|---|---|---|
+| Root / Health Check | http://127.0.0.1:8001/ | Checks the root endpoint, if implemented |
+| Swagger UI | http://127.0.0.1:8001/docs | Interactive API documentation for testing endpoints |
+| ReDoc | http://127.0.0.1:8001/redoc | Alternative API documentation interface |
+| OpenAPI Schema | http://127.0.0.1:8001/openapi.json | API schema in JSON format |
+
+**Note:** These URLs are available when the server is running. The root endpoint must be implemented in `src/server.py` for the health check URL to return a successful response. Swagger UI, ReDoc, and OpenAPI are available by default unless disabled in the FastAPI configuration.
+
+---
+
+## 🛑 Stopping the Server
+
+To stop the development server, press:
+
+```text
+Ctrl + C
+```
+
+in the terminal where the server is running.
+
+---
+
+## 🔧 Troubleshooting
+
+### Port 8001 Is Already in Use
+
+Run the server on another port:
+
+```bash
+python -m uvicorn src.server:app --reload --port 8002
+```
+
+### Module or Dependency Not Found
+
+Ensure the virtual environment is activated and install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+### Uvicorn Command Not Found
+
+Run Uvicorn through Python:
+
+```bash
+python -m uvicorn src.server:app --reload --port 8001
+```
+
+### Server Starts but API Documentation Does Not Open
+
+Confirm that the server started without errors and that the FastAPI application has not disabled the documentation endpoints.
+
+---
+
+## 📝 Development Notes
+
+- Use the `--reload` option for local development only.
+- Keep dependencies listed in `requirements.txt` so other developers can set up the project consistently.
+- Do not commit virtual environment folders such as `venv/` to version control.
+- Configure environment variables and secrets separately when required; do not commit credentials to the repository.

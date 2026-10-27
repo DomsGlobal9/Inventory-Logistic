@@ -1,0 +1,26 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _find_env_file() -> str:
+    cur = Path(__file__).resolve().parent
+    while cur != cur.parent:
+        candidate = cur / ".env"
+        if candidate.exists():
+            return str(candidate)
+        cur = cur.parent
+    return ".env"
+
+
+class Settings(BaseSettings):
+    EXTERNAL_BASE_URL: str = "https://api.postalpincode.in/pincode"
+
+    model_config = SettingsConfigDict(
+        env_file=_find_env_file(),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()
+EXTERNAL_BASE_URL = settings.EXTERNAL_BASE_URL
