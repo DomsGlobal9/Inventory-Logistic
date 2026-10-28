@@ -5,6 +5,11 @@ import { renderAuthPage } from './shiprocket_app/shiprocket_auth_app/page';
 import { renderPickupPage } from './shiprocket_app/shiprocket_pickup_app/page';
 import { renderServiceabilityPage } from './shiprocket_app/shiprocket_serviceability_app/page';
 import { renderOrdersPage } from './shiprocket_app/shiprocket_orders_app/page';
+import { renderReturnsPage } from './shiprocket_app/shiprocket_returns_app/page';
+import { renderShipmentsPage } from './shiprocket_app/shiprocket_shipments_app/page';
+import { renderProductsPage } from './shiprocket_app/shiprocket_products_app/page';
+import { renderAccountPage } from './shiprocket_app/shiprocket_account_app/page';
+import { renderCountriesPage } from './shiprocket_app/shiprocket_countries_app/page';
 
 interface Route {
   path: string;
@@ -19,6 +24,11 @@ const routes: Route[] = [
   { path: 'shiprocket/pickup-locations', label: 'Pickup locations', render: renderPickupPage },
   { path: 'shiprocket/serviceability', label: 'Serviceability', render: renderServiceabilityPage },
   { path: 'shiprocket/orders', label: 'Orders', render: renderOrdersPage },
+  { path: 'shiprocket/returns', label: 'Returns', render: renderReturnsPage },
+  { path: 'shiprocket/shipments', label: 'Shipments', render: renderShipmentsPage },
+  { path: 'shiprocket/products', label: 'Products & inventory', render: renderProductsPage },
+  { path: 'shiprocket/account', label: 'Account & wallet', render: renderAccountPage },
+  { path: 'shiprocket/countries', label: 'Countries & PIN codes', render: renderCountriesPage },
 ];
 
 const currentRoute = (): Route => routes.find((r) => `#/${r.path}` === location.hash) ?? routes[0];

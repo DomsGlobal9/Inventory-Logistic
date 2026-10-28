@@ -193,7 +193,7 @@ async def run_offline_tests(client: httpx.AsyncClient):
         assert "from_date" not in params and params["page"] == 3 and params["filter"] == "NEW"
         order = body["orders"][0]
         assert order["total"] == 9000.0 and order["products"][0]["sku"] == "chakra123" and order["shipments"][0]["awb"] is None
-        assert body["pagination"]["total_pages"] == 41
+        assert body["pagination"]["total_pages"] == 41 and body["pagination"]["has_next"] is True  # page 3 of 41
 
         print("\n=== TEST 8: order details (shipments as object) and not-found ===")
         repo = use_fake()
@@ -274,7 +274,8 @@ async def run_offline_tests(client: httpx.AsyncClient):
         body = r.json()
         print(f"Tabs OK: {list(expected)}; 'new' page 2 of size 2 -> {[o['id'] for o in body['orders']]}, {body['pagination']}")
         assert [o["id"] for o in body["orders"]] == [13]
-        assert body["pagination"] == {"total": 3, "count": 1, "per_page": 2, "current_page": 2, "total_pages": 2}
+        assert body["pagination"] == {"total": 3, "count": 1, "per_page": 2, "current_page": 2, "total_pages": 2,
+                                      "has_next": False, "total_known": True}
         r = await client.get(URL, params={"status": "lost"})
         assert r.status_code == 422
     finally:

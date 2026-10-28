@@ -1,3 +1,4 @@
+from typing import Any, Awaitable
 from fastapi import HTTPException, status
 from src.shiprocket_app.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
 from src.shiprocket_app.shiprocket_auth_app.services import ShiprocketCredentialsError
@@ -30,3 +31,13 @@ def to_http_exception(exc: Exception) -> HTTPException:
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"Unexpected error while calling Shiprocket: {exc}",
     )
+
+
+async def call_shiprocket(task: Awaitable[Any]) -> Any:
+    """Await a service call and turn any Shiprocket error into the matching HTTPException (for controllers)."""
+    try:
+        return await task
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise to_http_exception(exc)

@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from src.shiprocket_app.shiprocket_schemas import Pagination
 
 OrderStatusGroup = Literal[
     "new", "on_hold", "ready_to_ship", "pickup_scheduled", "in_transit", "delivered", "cancelled", "rto", "returns"
@@ -159,14 +160,6 @@ class OrderDetail(OrderSummary):
     sub_total: Optional[float] = None
     tax: Optional[float] = None
     discount: Optional[float] = None
-
-
-class Pagination(BaseModel):
-    total: int = 0
-    count: int = 0
-    per_page: int = 0
-    current_page: int = 1
-    total_pages: int = 1
 
 
 class OrderListResponse(BaseModel):

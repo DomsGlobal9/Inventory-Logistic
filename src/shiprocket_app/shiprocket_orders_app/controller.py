@@ -1,5 +1,4 @@
-from typing import Any, Awaitable
-from src.shiprocket_app.shiprocket_errors import to_http_exception
+from src.shiprocket_app.shiprocket_errors import call_shiprocket as _call
 from src.shiprocket_app.shiprocket_orders_app.services import ShiprocketOrdersService, shiprocket_orders_service
 from src.shiprocket_app.shiprocket_orders_app.schemas import (
     ActionResponse,
@@ -15,13 +14,6 @@ from src.shiprocket_app.shiprocket_orders_app.schemas import (
     UpdateDeliveryAddressRequest,
     UpdateOrderResponse,
 )
-
-
-async def _call(task: Awaitable[Any]) -> Any:
-    try:
-        return await task
-    except Exception as exc:
-        raise to_http_exception(exc)
 
 
 class ShiprocketOrdersController:

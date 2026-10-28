@@ -31,6 +31,7 @@ Scaleezy-Logistic/
 │       ├── shiprocket_client.py   # Shared Shiprocket HTTP client + errors
 │       ├── shiprocket_errors.py   # Shiprocket error → HTTP error mapping (shared by controllers)
 │       ├── shiprocket_parsers.py  # to_int / to_float / to_bool / to_str for Shiprocket's mixed types
+│       ├── shiprocket_schemas.py  # Shared PageQuery / Pagination + parse_pagination, data_list, data_object
 │       ├── shiprocket_auth_app/   # Login / logout / token cache
 │       │   ├── route.py, controller.py, services.py
 │       │   ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
@@ -44,11 +45,17 @@ Scaleezy-Logistic/
 │       │   ├── route.py, controller.py, services.py
 │       │   ├── repository.py      # Calls Shiprocket /courier/serviceability/
 │       │   └── schemas.py
-│       └── shiprocket_orders_app/ # Create / update / cancel / list orders, change pickup & delivery address, export
-│           ├── route.py, controller.py
-│           ├── services.py        # Maps our order body ↔ Shiprocket's flat billing_* / shipping_* fields, computes sub_total
-│           ├── repository.py      # Calls Shiprocket /orders/*
-│           └── schemas.py
+│       ├── shiprocket_orders_app/ # Create / update / cancel / list orders, change pickup & delivery address, export
+│       │   ├── route.py, controller.py
+│       │   ├── services.py        # Maps our order body ↔ Shiprocket's flat billing_* / shipping_* fields, computes sub_total
+│       │   ├── repository.py      # Calls Shiprocket /orders/*
+│       │   └── schemas.py
+│       ├── shiprocket_returns_app/     # Create / list return orders (customer → boutique)
+│       ├── shiprocket_shipments_app/   # List shipments, shipment details (status code → name)
+│       ├── shiprocket_products_app/    # Products catalogue + inventory per SKU
+│       ├── shiprocket_account_app/     # Wallet balance, statement, weight discrepancies
+│       └── shiprocket_countries_app/   # Countries, states/zones, PIN code localities
+│           # each: route.py, controller.py, services.py, repository.py, schemas.py
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -82,6 +89,19 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | PATCH | `/api/v1/shiprocket/orders/{order_id}/delivery-address` | Update the customer's delivery address |
 | PATCH | `/api/v1/shiprocket/orders/delivery-address` | Same address for several orders: `{"order_ids": [...], "address": {...}}`. Returns per-order `updated` / `failed`; if none could be updated, returns the first error |
 | POST | `/api/v1/shiprocket/orders/export` | Shiprocket emails a CSV of all orders to the API user |
+| GET | `/api/v1/shiprocket/returns` | List return orders (`page`, `per_page`, `from_date`, `to_date`) |
+| POST | `/api/v1/shiprocket/returns` | Create a return: `customer` (pickup) → `return_to` (boutique), items with optional `return_reason` |
+| GET | `/api/v1/shiprocket/shipments` | List shipments (`page`, `per_page`, `sort`) |
+| GET | `/api/v1/shiprocket/shipments/{shipment_id}` | Shipment details (404 if unknown) |
+| GET | `/api/v1/shiprocket/products` | Products in Shiprocket's catalogue (`page`, `per_page`, `sort`, `sort_by`) |
+| GET | `/api/v1/shiprocket/products/{product_id}` | Product details (404 if unknown or inactive) |
+| GET | `/api/v1/shiprocket/inventory` | Stock per SKU: total / available / blocked |
+| GET | `/api/v1/shiprocket/account/wallet` | Wallet balance |
+| GET | `/api/v1/shiprocket/account/statement` | Wallet transactions (`page`, `per_page`, `from_date`, `to_date`) |
+| GET | `/api/v1/shiprocket/account/discrepancies` | Weight discrepancies |
+| GET | `/api/v1/shiprocket/countries` | Countries (India = 99) |
+| GET | `/api/v1/shiprocket/countries/{country_id}/zones` | States / zones of a country |
+| GET | `/api/v1/shiprocket/postcodes/{postcode}` | City, state and localities of a PIN code (404 if unknown) |
 
 Shiprocket modules (`src/shiprocket_app/shiprocket_<topic>_app/`, included in `shiprocket_router.py`) call Shiprocket through `await shiprocket_auth_service.request(method, path, ...)` in their repository. It attaches the cached token, logs in automatically when needed (refreshing a day before the 10-day expiry), and if Shiprocket rejects the token with 401 it logs in again and retries once. Controllers map errors with `to_http_exception()` from `shiprocket_errors.py`.
 
@@ -92,6 +112,11 @@ python resources/tests/test_shiprocket_auth.py
 python resources/tests/test_shiprocket_pickup.py
 python resources/tests/test_shiprocket_serviceability.py
 python resources/tests/test_shiprocket_orders.py   # --live-write also creates, updates and cancels one real order
+python resources/tests/test_shiprocket_returns.py
+python resources/tests/test_shiprocket_shipments.py
+python resources/tests/test_shiprocket_products.py
+python resources/tests/test_shiprocket_account.py
+python resources/tests/test_shiprocket_countries.py
 ```
 
 ### Frontend
@@ -109,7 +134,7 @@ frontend/src/
 ├── main.ts                    # Entrypoint: mounts the app
 ├── app.ts                     # Layout + hash router; register new pages here
 ├── config/env_config.ts       # API base URL
-├── core/                      # Shared: http.ts (fetch + errors), dom.ts (element builder), components.ts (UI pieces)
+├── core/                      # Shared: http.ts (fetch + errors), dom.ts (element builder), components.ts (UI pieces, openModal), pagination.ts (pager)
 ├── styles/main.css
 ├── health_app/                # Backend online/offline badge (GET /)
 ├── pincode_app/               # types.ts, api.ts, page.ts
@@ -117,7 +142,12 @@ frontend/src/
     ├── shiprocket_auth_app/           # Session status, log in / log out
     ├── shiprocket_pickup_app/         # List / add pickup locations
     ├── shiprocket_serviceability_app/ # Couriers and rates
-    └── shiprocket_orders_app/         # page.ts (status tabs, table, create/export) + order_form.ts (create / edit popup) + order_detail.ts (details popup: edit, cancel, pickup, address)
+    ├── shiprocket_orders_app/         # page.ts (status tabs, table, create/export) + order_form.ts (create / edit popup) + order_detail.ts (details popup: edit, cancel, pickup, address)
+    ├── shiprocket_returns_app/        # page.ts (list) + return_form.ts (create popup)
+    ├── shiprocket_shipments_app/      # list + details popup
+    ├── shiprocket_products_app/       # products (+ details popup) and inventory
+    ├── shiprocket_account_app/        # wallet, statement, weight discrepancies
+    └── shiprocket_countries_app/      # PIN code lookup, countries & states
 ```
 
 Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` (HTTP calls), `page.ts` (UI).

@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from src.shiprocket_app.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
 from src.shiprocket_app.shiprocket_parsers import to_float, to_int, to_str
+from src.shiprocket_app.shiprocket_schemas import parse_pagination
 from src.shiprocket_app.shiprocket_orders_app.repository import ShiprocketOrdersRepository
 from src.shiprocket_app.shiprocket_orders_app.schemas import (
     CustomerAddress,
@@ -174,7 +175,7 @@ def _format_shipment(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _format_summary(raw: Dict[str, Any]) -> Dict[str, Any]:
+def format_order_summary(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": to_int(raw.get("id")),
         "channel_order_id": to_str(raw.get("channel_order_id")),
@@ -193,7 +194,7 @@ def _format_summary(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _format_detail(raw: Dict[str, Any]) -> Dict[str, Any]:
-    detail = _format_summary(raw)
+    detail = format_order_summary(raw)
     for key in ("customer_address", "customer_address_2", "customer_city", "customer_state",
                 "customer_pincode", "customer_country", "order_date"):
         detail[key] = to_str(raw.get(key))
@@ -292,7 +293,7 @@ class ShiprocketOrdersService:
         payload = await self.repository.list_orders(params)
         if not isinstance(payload, dict):
             raise ShiprocketUnavailableError("Unexpected orders response from Shiprocket")
-        orders = [_format_summary(o) for o in _as_list(payload.get("data"))]
+        orders = [format_order_summary(o) for o in _as_list(payload.get("data"))]
         return orders, (payload.get("meta") or {}).get("pagination") or {}
 
     async def list_orders(self, query: OrderListQuery) -> Dict[str, Any]:
@@ -306,13 +307,7 @@ class ShiprocketOrdersService:
             return await self._list_by_status(query, params)
 
         orders, raw_pagination = await self._fetch_page(params)
-        pagination = {
-            "total": to_int(raw_pagination.get("total")) or len(orders),
-            "count": to_int(raw_pagination.get("count")) or len(orders),
-            "per_page": to_int(raw_pagination.get("per_page")) or query.per_page,
-            "current_page": to_int(raw_pagination.get("current_page")) or query.page,
-            "total_pages": to_int(raw_pagination.get("total_pages")) or 1,
-        }
+        pagination = parse_pagination({"pagination": raw_pagination}, query.page, query.per_page, len(orders))
         return {"orders": orders, "pagination": pagination}
 
     async def _list_by_status(self, query: OrderListQuery, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -327,6 +322,7 @@ class ShiprocketOrdersService:
 
         start = (query.page - 1) * query.per_page
         page_orders = matches[start:start + query.per_page]
+        total_pages = max(1, -(-len(matches) // query.per_page))
         return {
             "orders": page_orders,
             "pagination": {
@@ -334,7 +330,9 @@ class ShiprocketOrdersService:
                 "count": len(page_orders),
                 "per_page": query.per_page,
                 "current_page": query.page,
-                "total_pages": max(1, -(-len(matches) // query.per_page)),
+                "total_pages": total_pages,
+                "has_next": query.page < total_pages,
+                "total_known": True,
             },
         }
 

@@ -66,7 +66,7 @@ export function readAddress(values: Record<string, string>, prefix: string): Cus
   };
 }
 
-function itemRow(onChange: () => void, item?: Partial<OrderItem>): HTMLElement {
+export function itemRow(onChange: () => void, item?: Partial<OrderItem>): HTMLElement {
   const cell = (key: keyof OrderItem, attrs: Attrs) =>
     h('input', { 'data-item': key, required: true, ...attrs, ...(item?.[key] !== undefined ? { value: String(item[key]) } : {}) });
   const remove = h('button', { type: 'button', class: 'btn btn-ghost', 'aria-label': 'Remove item' }, '✕');
@@ -86,7 +86,7 @@ function itemRow(onChange: () => void, item?: Partial<OrderItem>): HTMLElement {
   return row;
 }
 
-function readItems(container: HTMLElement): OrderItem[] {
+export function readItems(container: HTMLElement): OrderItem[] {
   return [...container.querySelectorAll<HTMLElement>('.item-row')].map((row) => {
     const value = (key: string) => row.querySelector<HTMLInputElement>(`[data-item="${key}"]`)!.value.trim();
     return { name: value('name'), sku: value('sku') || undefined, units: Number(value('units')), selling_price: Number(value('selling_price')) };
