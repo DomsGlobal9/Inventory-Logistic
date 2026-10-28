@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routes import api_router
-from app.modules.postal_code.service import postal_code_service
+from src.main_router import main_router
+from src.pincode_app.services import postal_code_service
 
 
 @asynccontextmanager
@@ -27,7 +27,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    app.include_router(api_router)
+    app.include_router(main_router)
 
     @app.get("/")
     async def root():

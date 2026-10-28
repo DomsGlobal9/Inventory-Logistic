@@ -4,11 +4,11 @@ import time
 from pathlib import Path
 
 # Add project root to sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import httpx
-from src.server import app
-from src.services.postal_code_service import postal_code_service
+from src.main import app
+from src.pincode_app.services import postal_code_service
 
 
 async def run_tests():

@@ -4,9 +4,9 @@ from pathlib import Path
 import sqlite3
 from typing import Any, Dict, List, Optional
 import httpx
-from app.core.database import get_db_connection, load_json_dataset
-from app.utils.formatters import clean_coordinate
-from app.modules.postal_code.models import (
+from src.core.database import get_db_connection, load_json_dataset
+from src.utils.formatters import clean_coordinate
+from src.pincode_app.models import (
     POST_OFFICES_TABLE,
     POST_OFFICE_COLUMNS,
     CREATE_POST_OFFICES_TABLE,

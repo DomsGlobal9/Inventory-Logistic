@@ -10,10 +10,30 @@ Asynchronous, high-performance logistics and multi-carrier management service fo
 ```text
 Scaleezy-Logistic/
 ├── src/
-│   └── server.py          # FastAPI application entrypoint
-├── requirements.txt       # Project dependencies
-└── README.md              # Project documentation
+│   ├── main.py                # Entrypoint: app = create_app()
+│   ├── app.py                 # create_app(): middleware, lifespan, root endpoint
+│   ├── main_router.py         # Main router (/api/v1): common point for every feature router
+│   ├── core/                  # Shared infrastructure
+│   │   ├── config.py          # Settings loaded from .env
+│   │   └── database.py        # SQLite / JSON dataset helpers
+│   ├── utils/                 # Shared helpers (formatters)
+│   └── pincode_app/           # Pincode feature
+│       ├── route.py           # HTTP endpoints
+│       ├── controller.py      # Request validation, error → HTTP mapping
+│       ├── services.py        # Business logic, response shaping
+│       ├── repository.py      # Data access (SQLite, LGD JSON, India Post API)
+│       ├── models.py          # Table definitions
+│       └── schemas.py         # Pydantic request/response models
+├── resources/                 # Everything that isn't app code
+│   ├── csv/                   # Pincode datasets (+ generated SQLite)
+│   ├── json/                  # LGD / district datasets
+│   ├── docs/                  # Dataset schema docs
+│   └── tests/                 # Test scripts
+├── requirements.txt
+└── README.md
 ```
+
+To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` with `route.py`, `controller.py`, `services.py` (plus `repository.py` / `models.py` / `schemas.py` if it needs them) and include its router in `src/main_router.py`.
 
 ---
 
@@ -94,18 +114,18 @@ Make sure the virtual environment is activated and your terminal is in the proje
 Start the server using:
 
 ```bash
-uvicorn src.server:app --reload --port 8001
+uvicorn src.main:app --reload --port 8001
 ```
 
 If the `uvicorn` command is not recognized, use:
 
 ```bash
-python -m uvicorn src.server:app --reload --port 8001
+python -m uvicorn src.main:app --reload --port 8001
 ```
 
 ### Command Explanation
 
-- `src.server:app` — Loads the `app` instance from `src/server.py`.
+- `src.main:app` — Loads the `app` instance from `src/main.py`.
 - `--reload` — Automatically restarts the development server when code changes.
 - `--port 8001` — Runs the logistics backend on port `8001`, separate from the main CRM backend if it uses port `8000`.
 
@@ -124,7 +144,7 @@ Once the server is running, open the following URLs in your browser.
 | ReDoc | http://127.0.0.1:8001/redoc | Alternative API documentation interface |
 | OpenAPI Schema | http://127.0.0.1:8001/openapi.json | API schema in JSON format |
 
-**Note:** These URLs are available when the server is running. The root endpoint must be implemented in `src/server.py` for the health check URL to return a successful response. Swagger UI, ReDoc, and OpenAPI are available by default unless disabled in the FastAPI configuration.
+**Note:** These URLs are available when the server is running. The root endpoint is defined in `src/app.py` for the health check URL to return a successful response. Swagger UI, ReDoc, and OpenAPI are available by default unless disabled in the FastAPI configuration.
 
 ---
 
@@ -147,7 +167,7 @@ in the terminal where the server is running.
 Run the server on another port:
 
 ```bash
-python -m uvicorn src.server:app --reload --port 8002
+python -m uvicorn src.main:app --reload --port 8002
 ```
 
 ### Module or Dependency Not Found
@@ -163,7 +183,7 @@ pip install -r requirements.txt
 Run Uvicorn through Python:
 
 ```bash
-python -m uvicorn src.server:app --reload --port 8001
+python -m uvicorn src.main:app --reload --port 8001
 ```
 
 ### Server Starts but API Documentation Does Not Open

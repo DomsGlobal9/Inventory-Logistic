@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Path, Query
-from app.modules.postal_code.controller import postal_code_controller
-from app.modules.postal_code.schemas import PostalCodeResponse
+from src.pincode_app.controller import postal_code_controller
+from src.pincode_app.schemas import PostalCodeResponse
 
 router = APIRouter(
     prefix="/postal-code",

@@ -1,8 +1,8 @@
 import logging
 from typing import Any, Dict, List, Optional
-from app.core.config import settings, PROJECT_ROOT, RESOURCES_DIR
-from app.utils.formatters import format_name
-from app.modules.postal_code.repository import PostalCodeRepository, IndiaPostRepository
+from src.core.config import settings, PROJECT_ROOT, RESOURCES_DIR
+from src.utils.formatters import format_name
+from src.pincode_app.repository import PostalCodeRepository, IndiaPostRepository
 
 logger = logging.getLogger(__name__)
 
