@@ -1,7 +1,7 @@
 import re
 from fastapi import HTTPException, status
-from src.services.postal_code_service import postal_code_service, PostalCodeService
-from src.schemas.postal_code import PostalCodeResponse
+from app.modules.postal_code.service import postal_code_service, PostalCodeService
+from app.modules.postal_code.schemas import PostalCodeResponse
 
 
 class PostalCodeController:

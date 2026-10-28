@@ -1,39 +1,36 @@
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Optional
-from src.config.env_config import settings
-from src.utils import (
-    format_name,
-    init_country_pincode_db,
-    get_db_connection,
-    load_json_dataset,
-    ExternalPostalClient,
-)
+from app.core.config import settings, PROJECT_ROOT, RESOURCES_DIR
+from app.utils.formatters import format_name
+from app.modules.postal_code.repository import PostalCodeRepository, IndiaPostRepository
 
 logger = logging.getLogger(__name__)
 
 
 class PostalCodeService:
-    EXTERNAL_BASE_URL = settings.EXTERNAL_BASE_URL
-
-    def __init__(self, csv_path: Optional[str] = None):
-        project_root = Path(__file__).resolve().parents[2]
-        self.csv_path = Path(csv_path) if csv_path else project_root / "csv" / "country-pin-code.csv"
-        self.db_path = self.csv_path.parent / "country-pin-code.sqlite"
-        init_country_pincode_db(self.csv_path, self.db_path)
-
-        lgd_path = project_root / "json" / "india-postal-by-pincode.json"
-        if not lgd_path.exists():
-            lgd_path = project_root.parent / "india-postal-pincode-dataset" / "json" / "india-postal-by-pincode.json"
-        self._lgd_dataset: Dict[str, Any] = load_json_dataset(lgd_path)
-
-        self._external_client = ExternalPostalClient(self.EXTERNAL_BASE_URL)
+    def __init__(
+        self,
+        repository: Optional[PostalCodeRepository] = None,
+        external_repository: Optional[IndiaPostRepository] = None,
+    ):
+        if repository is None:
+            csv_path = RESOURCES_DIR / "csv" / "country-pin-code.csv"
+            lgd_path = RESOURCES_DIR / "json" / "india-postal-by-pincode.json"
+            if not lgd_path.exists():
+                lgd_path = PROJECT_ROOT.parent / "india-postal-pincode-dataset" / "json" / "india-postal-by-pincode.json"
+            repository = PostalCodeRepository(
+                csv_path=csv_path,
+                db_path=csv_path.parent / "country-pin-code.sqlite",
+                lgd_path=lgd_path,
+            )
+        self.repository = repository
+        self.external_repository = external_repository or IndiaPostRepository(settings.EXTERNAL_BASE_URL)
 
     async def close(self) -> None:
-        await self._external_client.close()
+        await self.external_repository.close()
 
     def _extract_lgd_metadata(self, pincode: str) -> dict:
-        lgd_record = self._lgd_dataset.get(pincode, {})
+        lgd_record = self.repository.get_lgd_record(pincode)
         state_lgd = lgd_record.get("stateLGD") or None
         district_lgd = None
         raw_districts = lgd_record.get("districts") or []
@@ -63,19 +60,7 @@ class PostalCodeService:
         }
 
     def get_internal_details(self, pincode: str) -> Optional[dict]:
-        conn = get_db_connection(self.db_path)
-        try:
-            cur = conn.cursor()
-            cur.execute(
-                """SELECT officename, officetype, delivery, district, statename,
-                          divisionname, regionname, circlename, latitude, longitude
-                   FROM post_offices WHERE pincode = ?""",
-                (pincode,),
-            )
-            rows = cur.fetchall()
-        finally:
-            conn.close()
-
+        rows = self.repository.get_post_offices(pincode)
         lgd_info = self._extract_lgd_metadata(pincode)
 
         if rows:
@@ -145,7 +130,58 @@ class PostalCodeService:
         return None
 
     async def get_external_details(self, pincode: str) -> Optional[dict]:
-        return await self._external_client.fetch_pincode_details(pincode)
+        result_item = await self.external_repository.fetch_pincode(pincode)
+        if result_item is None:
+            return None
+
+        formatted_offices: List[Dict] = []
+        primary_district = None
+        primary_state = None
+        primary_country = "India"
+
+        for po in result_item.get("PostOffice") or []:
+            district = format_name(po.get("District"))
+            state = format_name(po.get("State"))
+            country = (po.get("Country") or "India").strip()
+
+            if not primary_district and district:
+                primary_district = district
+            if not primary_state and state:
+                primary_state = state
+            if country:
+                primary_country = country
+
+            formatted_offices.append({
+                "name": (po.get("Name") or "").strip(),
+                "branch_type": po.get("BranchType"),
+                "delivery_status": po.get("DeliveryStatus"),
+                "circle": format_name(po.get("Circle")),
+                "district": district,
+                "division": format_name(po.get("Division")),
+                "region": format_name(po.get("Region")),
+                "block": format_name(po.get("Block")),
+                "state": state,
+                "country": country,
+                "pincode": po.get("Pincode"),
+                "latitude": None,
+                "longitude": None,
+            })
+
+        return {
+            "pincode": pincode,
+            "state": primary_state,
+            "district": primary_district,
+            "country": primary_country,
+            "block": None,
+            "blocks": None,
+            "state_lgd": None,
+            "district_lgd": None,
+            "districts": None,
+            "total_offices": len(formatted_offices),
+            "post_offices": formatted_offices,
+            "message": result_item.get("Message", ""),
+            "source": "external",
+        }
 
     async def get_pincode_details(self, pincode: str, source: str = "internal") -> Optional[dict]:
         normalized_source = source.strip().lower()
