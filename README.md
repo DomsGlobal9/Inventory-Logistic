@@ -30,6 +30,7 @@ Scaleezy-Logistic/
 │       ├── shiprocket_router.py   # Shiprocket router (/shiprocket): common point for every shiprocket_<topic>_app
 │       ├── shiprocket_client.py   # Shared Shiprocket HTTP client + errors
 │       ├── shiprocket_errors.py   # Shiprocket error → HTTP error mapping (shared by controllers)
+│       ├── shiprocket_parsers.py  # to_int / to_float / to_bool / to_str for Shiprocket's mixed types
 │       ├── shiprocket_auth_app/   # Login / logout / token cache
 │       │   ├── route.py, controller.py, services.py
 │       │   ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
@@ -39,9 +40,14 @@ Scaleezy-Logistic/
 │       │   ├── route.py, controller.py, services.py
 │       │   ├── repository.py      # Calls Shiprocket /settings/company/pickup and /addpickup
 │       │   └── schemas.py
-│       └── shiprocket_serviceability_app/  # Courier availability and rates between two PIN codes
-│           ├── route.py, controller.py, services.py
-│           ├── repository.py      # Calls Shiprocket /courier/serviceability/
+│       ├── shiprocket_serviceability_app/  # Courier availability and rates between two PIN codes
+│       │   ├── route.py, controller.py, services.py
+│       │   ├── repository.py      # Calls Shiprocket /courier/serviceability/
+│       │   └── schemas.py
+│       └── shiprocket_orders_app/ # Create / update / cancel / list orders, change pickup & delivery address, export
+│           ├── route.py, controller.py
+│           ├── services.py        # Maps our order body ↔ Shiprocket's flat billing_* / shipping_* fields, computes sub_total
+│           ├── repository.py      # Calls Shiprocket /orders/*
 │           └── schemas.py
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
@@ -67,6 +73,15 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | GET | `/api/v1/shiprocket/pickup-locations` | List all pickup locations |
 | POST | `/api/v1/shiprocket/pickup-locations` | Add a pickup location (`pickup_location` name must be unique) |
 | GET | `/api/v1/shiprocket/serviceability` | Couriers, rates and delivery estimates between two PIN codes (pass `order_id`, or `cod` + `weight`) |
+| GET | `/api/v1/shiprocket/orders` | List orders (`page`, `per_page`, `search`, `from_date`, `to_date`, `filter_by` + `filter`, `sort`) |
+| POST | `/api/v1/shiprocket/orders` | Create a custom order (status NEW; no courier, no charge). `sub_total` is computed if omitted; an item without `sku` gets one from its name (`Silk Saree - Maroon` → `SILK-SAREE-MAROON`) |
+| PUT | `/api/v1/shiprocket/orders` | Update an order by `channel_order_id` (Shiprocket only changes items, payment, dimensions; before AWB) |
+| GET | `/api/v1/shiprocket/orders/{order_id}` | Order details (404 if unknown) |
+| POST | `/api/v1/shiprocket/orders/cancel` | Cancel orders: `{"order_ids": [...]}` |
+| PATCH | `/api/v1/shiprocket/orders/pickup-location` | Change pickup location: `{"order_ids": [...], "pickup_location": "..."}` |
+| PATCH | `/api/v1/shiprocket/orders/{order_id}/delivery-address` | Update the customer's delivery address |
+| PATCH | `/api/v1/shiprocket/orders/delivery-address` | Same address for several orders: `{"order_ids": [...], "address": {...}}`. Returns per-order `updated` / `failed`; if none could be updated, returns the first error |
+| POST | `/api/v1/shiprocket/orders/export` | Shiprocket emails a CSV of all orders to the API user |
 
 Shiprocket modules (`src/shiprocket_app/shiprocket_<topic>_app/`, included in `shiprocket_router.py`) call Shiprocket through `await shiprocket_auth_service.request(method, path, ...)` in their repository. It attaches the cached token, logs in automatically when needed (refreshing a day before the 10-day expiry), and if Shiprocket rejects the token with 401 it logs in again and retries once. Controllers map errors with `to_http_exception()` from `shiprocket_errors.py`.
 
@@ -76,6 +91,7 @@ Tests (offline by default; add `--live` to also call Shiprocket's free, read-onl
 python resources/tests/test_shiprocket_auth.py
 python resources/tests/test_shiprocket_pickup.py
 python resources/tests/test_shiprocket_serviceability.py
+python resources/tests/test_shiprocket_orders.py   # --live-write also creates, updates and cancels one real order
 ```
 
 ### Frontend
@@ -100,7 +116,8 @@ frontend/src/
 └── shiprocket_app/
     ├── shiprocket_auth_app/           # Session status, log in / log out
     ├── shiprocket_pickup_app/         # List / add pickup locations
-    └── shiprocket_serviceability_app/ # Couriers and rates
+    ├── shiprocket_serviceability_app/ # Couriers and rates
+    └── shiprocket_orders_app/         # page.ts (list, export) + order_form.ts (create/update) + order_detail.ts (cancel, pickup, address)
 ```
 
 Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` (HTTP calls), `page.ts` (UI).

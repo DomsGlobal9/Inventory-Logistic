@@ -4,6 +4,7 @@ import { renderPincodePage } from './pincode_app/page';
 import { renderAuthPage } from './shiprocket_app/shiprocket_auth_app/page';
 import { renderPickupPage } from './shiprocket_app/shiprocket_pickup_app/page';
 import { renderServiceabilityPage } from './shiprocket_app/shiprocket_serviceability_app/page';
+import { renderOrdersPage } from './shiprocket_app/shiprocket_orders_app/page';
 
 interface Route {
   path: string;
@@ -17,6 +18,7 @@ const routes: Route[] = [
   { path: 'shiprocket/auth', label: 'Shiprocket session', render: renderAuthPage },
   { path: 'shiprocket/pickup-locations', label: 'Pickup locations', render: renderPickupPage },
   { path: 'shiprocket/serviceability', label: 'Serviceability', render: renderServiceabilityPage },
+  { path: 'shiprocket/orders', label: 'Orders', render: renderOrdersPage },
 ];
 
 const currentRoute = (): Route => routes.find((r) => `#/${r.path}` === location.hash) ?? routes[0];

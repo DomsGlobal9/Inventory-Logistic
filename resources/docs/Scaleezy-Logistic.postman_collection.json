@@ -5,7 +5,15 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "base_url", "value": "http://127.0.0.1:8001" }
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8001"
+    },
+    {
+      "key": "order_id",
+      "value": "0",
+      "description": "Set to the Shiprocket order_id returned by Create order"
+    }
   ],
   "item": [
     {
@@ -13,7 +21,10 @@
       "item": [
         {
           "name": "Root / health check",
-          "request": { "method": "GET", "url": "{{base_url}}/" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/"
+          }
         }
       ]
     },
@@ -22,11 +33,17 @@
       "item": [
         {
           "name": "Pincode details (internal dataset)",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/postal-code/560001?source=internal" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/postal-code/560001?source=internal"
+          }
         },
         {
           "name": "Pincode details (India Post API)",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/postal-code/560001?source=external" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/postal-code/560001?source=external"
+          }
         }
       ]
     },
@@ -35,15 +52,24 @@
       "item": [
         {
           "name": "Login",
-          "request": { "method": "POST", "url": "{{base_url}}/api/v1/shiprocket/auth/login" }
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shiprocket/auth/login"
+          }
         },
         {
           "name": "Session status",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/auth/status" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/auth/status"
+          }
         },
         {
           "name": "Logout",
-          "request": { "method": "POST", "url": "{{base_url}}/api/v1/shiprocket/auth/logout" }
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shiprocket/auth/logout"
+          }
         }
       ]
     },
@@ -52,18 +78,30 @@
       "item": [
         {
           "name": "List pickup locations",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/pickup-locations" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/pickup-locations"
+          }
         },
         {
           "name": "Add pickup location (creates a permanent address in Shiprocket)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{base_url}}/api/v1/shiprocket/pickup-locations",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"pickup_location\": \"Boutique Main Store\",\n  \"name\": \"Priya Sharma\",\n  \"email\": \"store@example.com\",\n  \"phone\": \"9876543210\",\n  \"address\": \"Shop 12, MG Road\",\n  \"address_2\": \"Near City Mall\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"country\": \"India\",\n  \"pin_code\": \"560001\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }
@@ -74,23 +112,204 @@
       "item": [
         {
           "name": "Prepaid, 0.5 kg",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5"
+          }
         },
         {
           "name": "Cash on Delivery, 1 kg with dimensions",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=true&weight=1&length=30&breadth=25&height=5&declared_value=1499" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=true&weight=1&length=30&breadth=25&height=5&declared_value=1499"
+          }
         },
         {
           "name": "Air only",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5&mode=Air" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5&mode=Air"
+          }
         },
         {
           "name": "Return (customer to boutique)",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=560001&delivery_postcode=500001&cod=false&weight=0.5&is_return=true&declared_value=1499" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=560001&delivery_postcode=500001&cod=false&weight=0.5&is_return=true&declared_value=1499"
+          }
         },
         {
           "name": "Error example: missing cod and weight (422)",
-          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001" }
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shiprocket Orders",
+      "item": [
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/orders?page=1&per_page=10"
+          }
+        },
+        {
+          "name": "Search orders",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/orders?search=SCZ-1001"
+          }
+        },
+        {
+          "name": "Order details",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shiprocket/orders/{{order_id}}"
+          }
+        },
+        {
+          "name": "Create order (creates a real order, free)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel_order_id\": \"SCZ-1001\",\n  \"pickup_location\": \"Primary\",\n  \"billing\": {\n    \"first_name\": \"Ananya\",\n    \"last_name\": \"Rao\",\n    \"address\": \"Flat 402, Lake View Apartments\",\n    \"address_2\": \"Near Indiranagar Metro\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"pincode\": \"560038\",\n    \"email\": \"ananya@example.com\",\n    \"phone\": \"9876543210\"\n  },\n  \"items\": [\n    {\n      \"name\": \"Silk Saree - Maroon\",\n      \"sku\": \"SAR-MAR-001\",\n      \"units\": 2,\n      \"selling_price\": 2499\n    },\n    {\n      \"name\": \"Blouse\",\n      \"sku\": \"BLS-001\",\n      \"units\": 1,\n      \"selling_price\": 799\n    }\n  ],\n  \"payment_method\": \"Prepaid\",\n  \"shipping_charges\": 0,\n  \"total_discount\": 297,\n  \"length\": 30,\n  \"breadth\": 25,\n  \"height\": 5,\n  \"weight\": 0.8,\n  \"reseller_name\": \"Jyoti Atelier\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update order (same channel_order_id)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel_order_id\": \"SCZ-1001\",\n  \"pickup_location\": \"Primary\",\n  \"billing\": {\n    \"first_name\": \"Ananya\",\n    \"last_name\": \"Rao\",\n    \"address\": \"Flat 402, Lake View Apartments\",\n    \"address_2\": \"Near Indiranagar Metro\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"pincode\": \"560038\",\n    \"email\": \"ananya@example.com\",\n    \"phone\": \"9876543210\"\n  },\n  \"items\": [\n    {\n      \"name\": \"Silk Saree - Maroon\",\n      \"sku\": \"SAR-MAR-001\",\n      \"units\": 2,\n      \"selling_price\": 2499\n    }\n  ],\n  \"payment_method\": \"Prepaid\",\n  \"shipping_charges\": 0,\n  \"total_discount\": 297,\n  \"length\": 30,\n  \"breadth\": 25,\n  \"height\": 5,\n  \"weight\": 0.8,\n  \"reseller_name\": \"Jyoti Atelier\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Change pickup location",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders/pickup-location",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_ids\": [\n    {{order_id}}\n  ],\n  \"pickup_location\": \"Primary\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update delivery address",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders/{{order_id}}/delivery-address",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_name\": \"Ananya Rao\",\n  \"phone\": \"9876543210\",\n  \"address\": \"Flat 7, MG Road\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"country\": \"India\",\n  \"pincode\": \"560001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update delivery address (several orders)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders/delivery-address",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_ids\": [\n    {{order_id}},\n    0\n  ],\n  \"address\": {\n    \"customer_name\": \"Ananya Rao\",\n    \"phone\": \"9876543210\",\n    \"address\": \"Flat 7, MG Road\",\n    \"address_2\": \"Near Trinity Metro\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"country\": \"India\",\n    \"pincode\": \"560001\",\n    \"email\": \"ananya@example.com\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Replace the order IDs with real Shiprocket order IDs (first one uses {{order_id}})."
+          }
+        },
+        {
+          "name": "Cancel orders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/orders/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_ids\": [\n    {{order_id}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Export orders (emails a CSV)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shiprocket/orders/export"
+          }
         }
       ]
     }

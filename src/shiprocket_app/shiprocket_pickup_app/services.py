@@ -1,15 +1,8 @@
 from typing import Any, Dict, Optional
 from src.shiprocket_app.shiprocket_client import ShiprocketUnavailableError
+from src.shiprocket_app.shiprocket_parsers import to_bool
 from src.shiprocket_app.shiprocket_pickup_app.repository import ShiprocketPickupRepository
 from src.shiprocket_app.shiprocket_pickup_app.schemas import AddPickupLocationRequest
-
-
-def _to_bool(value: Any) -> Optional[bool]:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes")
-    return bool(value)
 
 
 def _format_location(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -29,8 +22,8 @@ def _format_location(raw: Dict[str, Any]) -> Dict[str, Any]:
         "lat": str(raw["lat"]) if raw.get("lat") is not None else None,
         "long": str(raw["long"]) if raw.get("long") is not None else None,
         "status": raw.get("status"),
-        "phone_verified": _to_bool(raw.get("phone_verified")),
-        "is_primary_location": _to_bool(raw.get("is_primary_location")),
+        "phone_verified": to_bool(raw.get("phone_verified")),
+        "is_primary_location": to_bool(raw.get("is_primary_location")),
     }
 
 
@@ -48,7 +41,7 @@ class ShiprocketPickupService:
         return {
             "company_name": data.get("company_name"),
             "total": len(locations),
-            "allow_more": _to_bool(data.get("allow_more")),
+            "allow_more": to_bool(data.get("allow_more")),
             "pickup_locations": locations,
         }
 

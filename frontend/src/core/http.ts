@@ -42,7 +42,7 @@ function errorMessage(detail: unknown, status: number): string {
   return `Request failed (HTTP ${status})`;
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, query?: Query, body?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, query?: Query, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), {
@@ -65,4 +65,6 @@ async function request<T>(method: 'GET' | 'POST', path: string, query?: Query, b
 export const http = {
   get: <T>(path: string, query?: Query) => request<T>('GET', path, query),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, undefined, body),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, undefined, body),
+  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, undefined, body),
 };
