@@ -17,8 +17,7 @@ Scaleezy-Logistic/
 │   │   ├── env_config.py      # Settings loaded from .env
 │   │   └── shiprocket_config.py  # Shiprocket base URL, endpoint paths, token TTL
 │   ├── core/                  # Shared infrastructure
-│   │   ├── database.py        # SQLite / JSON dataset helpers
-│   │   └── shiprocket_client.py  # Shared Shiprocket HTTP client + errors
+│   │   └── database.py        # SQLite / JSON dataset helpers
 │   ├── utils/                 # Shared helpers (formatters)
 │   ├── pincode_app/           # Pincode feature
 │   │   ├── route.py           # HTTP endpoints
@@ -29,10 +28,20 @@ Scaleezy-Logistic/
 │   │   └── schemas.py         # Pydantic request/response models
 │   └── shiprocket_app/        # All Shiprocket features
 │       ├── shiprocket_router.py   # Shiprocket router (/shiprocket): common point for every shiprocket_<topic>_app
-│       └── shiprocket_auth_app/   # Login / logout / token cache
+│       ├── shiprocket_client.py   # Shared Shiprocket HTTP client + errors
+│       ├── shiprocket_errors.py   # Shiprocket error → HTTP error mapping (shared by controllers)
+│       ├── shiprocket_auth_app/   # Login / logout / token cache
+│       │   ├── route.py, controller.py, services.py
+│       │   ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
+│       │   ├── models.py          # Cached token (10-day validity)
+│       │   └── schemas.py
+│       ├── shiprocket_pickup_app/ # List / add pickup locations
+│       │   ├── route.py, controller.py, services.py
+│       │   ├── repository.py      # Calls Shiprocket /settings/company/pickup and /addpickup
+│       │   └── schemas.py
+│       └── shiprocket_serviceability_app/  # Courier availability and rates between two PIN codes
 │           ├── route.py, controller.py, services.py
-│           ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
-│           ├── models.py          # Cached token (10-day validity)
+│           ├── repository.py      # Calls Shiprocket /courier/serviceability/
 │           └── schemas.py
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -54,10 +63,19 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | POST | `/api/v1/shiprocket/auth/login` | Log in and cache the token (the token is never returned) |
 | GET | `/api/v1/shiprocket/auth/status` | Session status and expiry (no Shiprocket call) |
 | POST | `/api/v1/shiprocket/auth/logout` | Invalidate the cached token |
+| GET | `/api/v1/shiprocket/pickup-locations` | List all pickup locations |
+| POST | `/api/v1/shiprocket/pickup-locations` | Add a pickup location (`pickup_location` name must be unique) |
+| GET | `/api/v1/shiprocket/serviceability` | Couriers, rates and delivery estimates between two PIN codes (pass `order_id`, or `cod` + `weight`) |
 
-Other Shiprocket modules (`src/shiprocket_app/shiprocket_<topic>_app/`, included in `shiprocket_router.py`) get a token with `await shiprocket_auth_service.get_token()`; it logs in automatically when needed and refreshes a day before the 10-day expiry.
+Shiprocket modules (`src/shiprocket_app/shiprocket_<topic>_app/`, included in `shiprocket_router.py`) call Shiprocket through `await shiprocket_auth_service.request(method, path, ...)` in their repository. It attaches the cached token, logs in automatically when needed (refreshing a day before the 10-day expiry), and if Shiprocket rejects the token with 401 it logs in again and retries once. Controllers map errors with `to_http_exception()` from `shiprocket_errors.py`.
 
-Tests: `python resources/tests/test_shiprocket_auth.py` (offline) or add `--live` to also hit Shiprocket's free login/logout.
+Tests (offline by default; add `--live` to also call Shiprocket's free, read-only endpoints):
+
+```bash
+python resources/tests/test_shiprocket_auth.py
+python resources/tests/test_shiprocket_pickup.py
+python resources/tests/test_shiprocket_serviceability.py
+```
 
 ---
 

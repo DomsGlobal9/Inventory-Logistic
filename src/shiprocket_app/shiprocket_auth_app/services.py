@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from src.config.env_config import settings
 from src.shiprocket_app.shiprocket_client import ShiprocketAPIError
 from src.shiprocket_app.shiprocket_auth_app.models import ShiprocketToken
@@ -57,6 +57,23 @@ class ShiprocketAuthService:
     def invalidate(self) -> None:
         """Drop the cached token (e.g. after Shiprocket rejects it with 401)."""
         self._token = None
+
+    async def request(self, method: str, path: str, **kwargs: Any) -> Any:
+        """Call a Shiprocket endpoint with the cached token; on 401 log in again and retry once.
+
+        Every shiprocket_<topic>_app repository should use this instead of calling the HTTP client directly.
+        """
+        token = await self.get_token()
+        try:
+            return await self.repository.http.request(method, path, token=token, **kwargs)
+        except ShiprocketAPIError as exc:
+            if exc.status_code != 401:
+                raise
+            logger.info("Shiprocket rejected the cached token for %s %s; logging in again", method, path)
+            if self._token and self._token.token == token:
+                self._token = None
+            token = await self.get_token()
+            return await self.repository.http.request(method, path, token=token, **kwargs)
 
     def status(self) -> dict:
         token = self._token

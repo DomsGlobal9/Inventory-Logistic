@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from src.main_router import main_router
-from src.core.shiprocket_client import shiprocket_http
+from src.shiprocket_app.shiprocket_client import shiprocket_http
 from src.pincode_app.services import postal_code_service
 
 

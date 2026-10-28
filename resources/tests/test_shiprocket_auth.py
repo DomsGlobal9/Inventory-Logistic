@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import httpx
 from src.main import app
 from src.config.env_config import settings
-from src.core.shiprocket_client import ShiprocketAPIError, shiprocket_http
+from src.shiprocket_app.shiprocket_client import ShiprocketAPIError, shiprocket_http
 from src.shiprocket_app.shiprocket_auth_app.controller import shiprocket_auth_controller
 from src.shiprocket_app.shiprocket_auth_app.services import ShiprocketAuthService, shiprocket_auth_service
 
