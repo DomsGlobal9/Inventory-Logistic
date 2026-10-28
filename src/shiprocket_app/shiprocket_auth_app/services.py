@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from src.config.env_config import settings
 from src.core.shiprocket_client import ShiprocketAPIError
-from src.shiprocket_auth_app.models import ShiprocketToken
-from src.shiprocket_auth_app.repository import ShiprocketAuthRepository
+from src.shiprocket_app.shiprocket_auth_app.models import ShiprocketToken
+from src.shiprocket_app.shiprocket_auth_app.repository import ShiprocketAuthRepository
 
 logger = logging.getLogger(__name__)
 

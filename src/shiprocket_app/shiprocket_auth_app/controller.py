@@ -1,11 +1,11 @@
 from fastapi import HTTPException, status
 from src.core.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
-from src.shiprocket_auth_app.services import (
+from src.shiprocket_app.shiprocket_auth_app.services import (
     ShiprocketAuthService,
     ShiprocketCredentialsError,
     shiprocket_auth_service,
 )
-from src.shiprocket_auth_app.schemas import ShiprocketAuthStatusResponse, ShiprocketLogoutResponse
+from src.shiprocket_app.shiprocket_auth_app.schemas import ShiprocketAuthStatusResponse, ShiprocketLogoutResponse
 
 
 class ShiprocketAuthController:

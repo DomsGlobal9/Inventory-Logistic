@@ -1,9 +1,9 @@
 from fastapi import APIRouter
-from src.shiprocket_auth_app.controller import shiprocket_auth_controller
-from src.shiprocket_auth_app.schemas import ShiprocketAuthStatusResponse, ShiprocketLogoutResponse
+from src.shiprocket_app.shiprocket_auth_app.controller import shiprocket_auth_controller
+from src.shiprocket_app.shiprocket_auth_app.schemas import ShiprocketAuthStatusResponse, ShiprocketLogoutResponse
 
 router = APIRouter(
-    prefix="/shiprocket/auth",
+    prefix="/auth",
     tags=["Shiprocket Auth"],
 )
 
