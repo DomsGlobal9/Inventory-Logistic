@@ -91,8 +91,13 @@ function pickupForm(order: OrderDetail, pickups: PickupLocation[], onDone: Notif
   return form;
 }
 
-function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Notify): HTMLElement {
+// Shiprocket only accepts order edits before a courier is assigned.
+export const isEditable = (status: string | null) => /^(NEW|ON HOLD|HOLD|PENDING|INVOICED)$/i.test((status ?? '').trim());
+
+function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Notify, onEdit?: (orderId: number) => Promise<void>): HTMLElement {
   const cancelled = (order.status ?? '').toUpperCase().startsWith('CANCEL');
+  const editButton = onEdit && isEditable(order.status) ? h('button', { type: 'button', class: 'btn btn-secondary' }, 'Edit order') : null;
+  editButton?.addEventListener('click', () => withBusy(editButton, () => onEdit!(order.id!)));
   const cancelButton = h('button', { type: 'button', class: 'btn btn-danger' }, 'Cancel order');
   const cancelResult = resultArea();
   cancelButton.addEventListener('click', () => {
@@ -149,14 +154,19 @@ function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Noti
           pickupForm(order, pickups, reload),
           h('h3', {}, 'Update delivery address'),
           addressForm(order, reload),
-          h('div', { class: 'actions' }, cancelButton),
+          h('div', { class: 'actions' }, editButton, cancelButton),
           cancelResult.el,
         ),
   );
 }
 
 // Loads one order and re-renders itself after any action.
-export function renderOrderDetail(orderId: number, pickups: PickupLocation[], onChanged: () => void): HTMLElement {
+export function renderOrderDetail(
+  orderId: number,
+  pickups: PickupLocation[],
+  onChanged: () => void,
+  onEdit?: (orderId: number) => Promise<void>,
+): HTMLElement {
   const area = resultArea();
   const load = async (notice?: string, kind: 'success' | 'warning' = 'success') => {
     area.loading();
@@ -165,7 +175,7 @@ export function renderOrderDetail(orderId: number, pickups: PickupLocation[], on
       area.show(notice ? alertBox(kind, notice) : null, renderOrder(order, pickups, (message, nextKind) => {
         onChanged();
         void load(message, nextKind);
-      }));
+      }, onEdit));
     } catch (error) {
       area.error(error);
     }

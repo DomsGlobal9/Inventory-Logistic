@@ -86,3 +86,18 @@ export async function withBusy(button: HTMLButtonElement, task: () => Promise<vo
     button.textContent = label;
   }
 }
+
+// Native <dialog> popup; `render` receives `close`. Removed from the page when closed (✕ button, close() or Esc).
+export function openModal(title: string, render: (close: () => void) => HTMLElement): void {
+  const closeButton = h('button', { type: 'button', class: 'btn btn-ghost', 'aria-label': 'Close' }, '✕');
+  const dialog = h('dialog', { class: 'modal' });
+  const close = () => {
+    if (dialog.open) dialog.close();
+    dialog.remove(); // don't rely only on the async 'close' event
+  };
+  dialog.append(h('header', { class: 'modal-header' }, h('h2', {}, title), closeButton), render(close));
+  closeButton.addEventListener('click', close);
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}

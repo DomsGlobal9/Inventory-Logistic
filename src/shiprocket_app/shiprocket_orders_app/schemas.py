@@ -2,6 +2,10 @@ from datetime import date, datetime
 from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+OrderStatusGroup = Literal[
+    "new", "on_hold", "ready_to_ship", "pickup_scheduled", "in_transit", "delivered", "cancelled", "rto", "returns"
+]
+
 PHONE = r"^\d{10}$"
 PINCODE = r"^\d{6}$"
 EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -100,6 +104,9 @@ class OrderListQuery(BaseModel):
     filter: Optional[str] = Field(None, description="Value for filter_by")
     search: Optional[str] = Field(None, description="AWB or your order number")
     pickup_location: Optional[str] = None
+    status: Optional[OrderStatusGroup] = Field(
+        None, description="Status tab. Filters the latest orders by status group (see ORDER_STATUS_GROUPS)"
+    )
 
 
 # ---------- Responses ----------

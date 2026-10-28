@@ -54,6 +54,8 @@ DETAIL_RESPONSE = {
         "status": "NEW", "status_code": 1, "payment_method": "prepaid", "order_date": "21 Sep 2022",
         "products": [{"name": "Kurti", "sku": "K-1", "quantity": 1, "selling_price": "345.00"}],
         "shipments": {"id": 1, "awb": None, "courier": None},
+        "pickup_location": "Plot No 1, Road No 1, Hyderabad, Telangana, 500001",
+        "pickup_address": {"id": 71331013, "pickup_code": "Primary", "pin_code": "500001"},
     }
 }
 
@@ -63,6 +65,7 @@ class FakeRepository:
         self.calls = []
         self.errors = {}
         self.invalid_order_ids = set()
+        self.list_pages = None  # optional {page_number: response} for multi-page list tests
 
     async def _record(self, name, *args, response=None):
         self.calls.append((name, args))
@@ -89,7 +92,8 @@ class FakeRepository:
         return await self._record("address", payload)
 
     async def list_orders(self, params):
-        return await self._record("list", params, response=LIST_RESPONSE)
+        response = self.list_pages[params.get("page", 1)] if self.list_pages else LIST_RESPONSE
+        return await self._record("list", params, response=response)
 
     async def get_order(self, order_id):
         return await self._record("get", order_id, response=DETAIL_RESPONSE)
@@ -197,6 +201,7 @@ async def run_offline_tests(client: httpx.AsyncClient):
         body = r.json()
         print(f"Status: {r.status_code}, customer: {body['customer_name']}, city: {body['customer_city']}, shipments: {len(body['shipments'])}")
         assert r.status_code == 200 and body["net_total"] == 345.0 and len(body["shipments"]) == 1
+        assert body["pickup_location"] == "Primary"  # name, not the address text
         assert body["products"][0]["selling_price"] == 345.0
         repo.errors["get"] = ShiprocketAPIError(400, "Order ID not found")
         r = await client.get(f"{URL}/1")
@@ -247,6 +252,31 @@ async def run_offline_tests(client: httpx.AsyncClient):
         r2 = await client.patch(f"{URL}/delivery-address", json={"order_ids": [101], "address": {**address, "pincode": "12"}})
         print(f"Empty list -> {r.status_code}, bad PIN -> {r2.status_code}")
         assert r.status_code == 422 and r2.status_code == 422
+
+        print("\n=== TEST 11: status tabs (grouping across Shiprocket pages + local paging) ===")
+        statuses = ["NEW", "CANCELED", "Cancelled", "ON HOLD", "DELIVERED", "RTO_IN_TRANSIT", "NEW", "IN TRANSIT",
+                    "OUT FOR DELIVERY", "RETURN PENDING", "READY TO SHIP", "PICKUP SCHEDULED", "NEW"]
+        rows = [{"id": i + 1, "channel_order_id": f"SCZ-{i + 1}", "status": s} for i, s in enumerate(statuses)]
+        repo = use_fake()
+        repo.list_pages = {
+            1: {"data": rows[:7], "meta": {"pagination": {"total": 13, "total_pages": 2}}},
+            2: {"data": rows[7:], "meta": {"pagination": {"total": 13, "total_pages": 2}}},
+        }
+        expected = {"new": [1, 7, 13], "cancelled": [2, 3], "on_hold": [4], "delivered": [5], "rto": [6],
+                    "in_transit": [8, 9], "returns": [10], "ready_to_ship": [11], "pickup_scheduled": [12]}
+        for tab, ids in expected.items():
+            r = await client.get(URL, params={"status": tab})
+            got = [o["id"] for o in r.json()["orders"]]
+            assert r.status_code == 200 and got == ids, (tab, got)
+        sent = repo.calls[0][1][0]
+        assert sent["per_page"] == 100 and "status" not in sent and len(repo.calls) == 2 * len(expected)
+        r = await client.get(URL, params={"status": "new", "per_page": 2, "page": 2})
+        body = r.json()
+        print(f"Tabs OK: {list(expected)}; 'new' page 2 of size 2 -> {[o['id'] for o in body['orders']]}, {body['pagination']}")
+        assert [o["id"] for o in body["orders"]] == [13]
+        assert body["pagination"] == {"total": 3, "count": 1, "per_page": 2, "current_page": 2, "total_pages": 2}
+        r = await client.get(URL, params={"status": "lost"})
+        assert r.status_code == 422
     finally:
         shiprocket_orders_controller.service = real_service
 

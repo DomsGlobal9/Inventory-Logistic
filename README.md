@@ -73,7 +73,7 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | GET | `/api/v1/shiprocket/pickup-locations` | List all pickup locations |
 | POST | `/api/v1/shiprocket/pickup-locations` | Add a pickup location (`pickup_location` name must be unique) |
 | GET | `/api/v1/shiprocket/serviceability` | Couriers, rates and delivery estimates between two PIN codes (pass `order_id`, or `cod` + `weight`) |
-| GET | `/api/v1/shiprocket/orders` | List orders (`page`, `per_page`, `search`, `from_date`, `to_date`, `filter_by` + `filter`, `sort`) |
+| GET | `/api/v1/shiprocket/orders` | List orders (`page`, `per_page`, `search`, `from_date`, `to_date`, `filter_by` + `filter`, `sort`). `status` = `new`, `on_hold`, `ready_to_ship`, `pickup_scheduled`, `in_transit`, `delivered`, `cancelled`, `rto` or `returns` groups Shiprocket's status text and filters the latest 1000 orders |
 | POST | `/api/v1/shiprocket/orders` | Create a custom order (status NEW; no courier, no charge). `sub_total` is computed if omitted; an item without `sku` gets one from its name (`Silk Saree - Maroon` → `SILK-SAREE-MAROON`) |
 | PUT | `/api/v1/shiprocket/orders` | Update an order by `channel_order_id` (Shiprocket only changes items, payment, dimensions; before AWB) |
 | GET | `/api/v1/shiprocket/orders/{order_id}` | Order details (404 if unknown) |
@@ -117,7 +117,7 @@ frontend/src/
     ├── shiprocket_auth_app/           # Session status, log in / log out
     ├── shiprocket_pickup_app/         # List / add pickup locations
     ├── shiprocket_serviceability_app/ # Couriers and rates
-    └── shiprocket_orders_app/         # page.ts (list, export) + order_form.ts (create/update) + order_detail.ts (cancel, pickup, address)
+    └── shiprocket_orders_app/         # page.ts (status tabs, table, create/export) + order_form.ts (create / edit popup) + order_detail.ts (details popup: edit, cancel, pickup, address)
 ```
 
 Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` (HTTP calls), `page.ts` (UI).

@@ -17,6 +17,30 @@ from src.shiprocket_app.shiprocket_orders_app.schemas import (
 SKU_MAX_LENGTH = 50
 BULK_CONCURRENCY = 5  # parallel Shiprocket calls for bulk address updates
 
+# Status tabs. Shiprocket's list API has no documented status filter values, so we group its status text ourselves.
+ORDER_STATUS_GROUPS: Dict[str, set] = {
+    "new": {"NEW", "UNFULFILLABLE", "INVOICED"},
+    "on_hold": {"ON HOLD", "HOLD", "PENDING"},
+    "ready_to_ship": {"READY TO SHIP", "AWB ASSIGNED", "LABEL GENERATED", "MANIFEST GENERATED", "PICKUP QUEUED", "SHIPMENT BOOKED"},
+    "pickup_scheduled": {"PICKUP SCHEDULED", "PICKUP GENERATED", "PICKUP RESCHEDULED", "OUT FOR PICKUP", "PICKUP BOOKED", "PICKUP ERROR", "PICKUP EXCEPTION"},
+    "in_transit": {"SHIPPED", "IN TRANSIT", "PICKED UP", "OUT FOR DELIVERY", "REACHED AT DESTINATION", "REACHED AT DESTINATION HUB",
+                   "DELAYED", "MISROUTED", "UNDELIVERED", "REACHED WAREHOUSE", "IN FLIGHT", "HANDOVER TO COURIER"},
+    "delivered": {"DELIVERED", "PARTIAL DELIVERED", "FULFILLED", "SELF FULFILLED"},
+    "cancelled": {"CANCELED", "CANCELLED", "CANCELLATION REQUESTED", "CANCELLED BEFORE DISPATCHED"},
+}
+STATUS_SCAN_PER_PAGE = 100
+STATUS_SCAN_MAX_PAGES = 10  # status tabs look at the latest 1000 orders
+
+
+def status_group(status: Optional[str]) -> Optional[str]:
+    """'Canceled' / 'CANCELLED' -> 'cancelled', 'RTO_IN_TRANSIT' -> 'rto', 'RETURN PENDING' -> 'returns'."""
+    text = re.sub(r"[\s_]+", " ", (status or "").upper()).strip()
+    if text.startswith("RTO"):
+        return "rto"
+    if "RETURN" in text:
+        return "returns"
+    return next((group for group, names in ORDER_STATUS_GROUPS.items() if text in names), None)
+
 
 # ---------- Request mapping (our API -> Shiprocket) ----------
 
@@ -175,6 +199,9 @@ def _format_detail(raw: Dict[str, Any]) -> Dict[str, Any]:
         detail[key] = to_str(raw.get(key))
     for key in ("net_total", "sub_total", "tax", "discount"):
         detail[key] = to_float(raw.get(key))
+    # The details endpoint puts the full address text in pickup_location; the name (as in the list) is pickup_address.pickup_code.
+    pickup_address = raw.get("pickup_address") if isinstance(raw.get("pickup_address"), dict) else {}
+    detail["pickup_location"] = to_str(pickup_address.get("pickup_code")) or detail["pickup_location"]
     return detail
 
 
@@ -261,19 +288,24 @@ class ShiprocketOrdersService:
             "message": f"Updated {len(updated)} of {len(order_ids)} order(s)",
         }
 
+    async def _fetch_page(self, params: Dict[str, Any]) -> tuple:
+        payload = await self.repository.list_orders(params)
+        if not isinstance(payload, dict):
+            raise ShiprocketUnavailableError("Unexpected orders response from Shiprocket")
+        orders = [_format_summary(o) for o in _as_list(payload.get("data"))]
+        return orders, (payload.get("meta") or {}).get("pagination") or {}
+
     async def list_orders(self, query: OrderListQuery) -> Dict[str, Any]:
-        params = query.model_dump(exclude_none=True, exclude={"from_date", "to_date"})
+        params = query.model_dump(exclude_none=True, exclude={"from_date", "to_date", "status"})
         if query.from_date:
             params["from"] = query.from_date.isoformat()
         if query.to_date:
             params["to"] = query.to_date.isoformat()
 
-        payload = await self.repository.list_orders(params)
-        if not isinstance(payload, dict):
-            raise ShiprocketUnavailableError("Unexpected orders response from Shiprocket")
+        if query.status:
+            return await self._list_by_status(query, params)
 
-        orders = [_format_summary(o) for o in _as_list(payload.get("data"))]
-        raw_pagination = (payload.get("meta") or {}).get("pagination") or {}
+        orders, raw_pagination = await self._fetch_page(params)
         pagination = {
             "total": to_int(raw_pagination.get("total")) or len(orders),
             "count": to_int(raw_pagination.get("count")) or len(orders),
@@ -282,6 +314,29 @@ class ShiprocketOrdersService:
             "total_pages": to_int(raw_pagination.get("total_pages")) or 1,
         }
         return {"orders": orders, "pagination": pagination}
+
+    async def _list_by_status(self, query: OrderListQuery, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Read the latest orders (up to STATUS_SCAN_MAX_PAGES pages), keep one status group, then page locally."""
+        matches: List[Dict[str, Any]] = []
+        page, total_pages = 1, 1
+        while page <= min(total_pages, STATUS_SCAN_MAX_PAGES):
+            orders, raw_pagination = await self._fetch_page({**params, "page": page, "per_page": STATUS_SCAN_PER_PAGE})
+            matches += [o for o in orders if status_group(o["status"]) == query.status]
+            total_pages = to_int(raw_pagination.get("total_pages")) or 1
+            page += 1
+
+        start = (query.page - 1) * query.per_page
+        page_orders = matches[start:start + query.per_page]
+        return {
+            "orders": page_orders,
+            "pagination": {
+                "total": len(matches),
+                "count": len(page_orders),
+                "per_page": query.per_page,
+                "current_page": query.page,
+                "total_pages": max(1, -(-len(matches) // query.per_page)),
+            },
+        }
 
     async def get_order(self, order_id: int) -> Dict[str, Any]:
         try:

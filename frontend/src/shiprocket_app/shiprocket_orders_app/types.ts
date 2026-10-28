@@ -50,6 +50,8 @@ export interface OrderShipment {
   id: number | null;
   awb: string | null;
   courier: string | null;
+  weight: number | null;
+  dimensions: string | null; // "30.00x25.00x5.00"
   etd: string | null;
 }
 
@@ -77,7 +79,12 @@ export interface OrderDetail extends OrderSummary {
   customer_country: string | null;
   order_date: string | null;
   net_total: number | null;
+  discount: number | null;
 }
+
+// Status tabs on the orders page (backend groups Shiprocket's status text into these).
+export type OrderStatusGroup =
+  | 'new' | 'on_hold' | 'ready_to_ship' | 'pickup_scheduled' | 'in_transit' | 'delivered' | 'cancelled' | 'rto' | 'returns';
 
 export interface OrderList {
   orders: OrderSummary[];
@@ -88,8 +95,7 @@ export type OrderListQuery = {
   page?: number;
   per_page?: number;
   search?: string;
-  filter_by?: 'status' | 'payment_method';
-  filter?: string;
+  status?: OrderStatusGroup;
 };
 
 export interface CreateOrderResult {

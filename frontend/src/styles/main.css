@@ -107,6 +107,36 @@ fieldset .checks, .subsection { margin-top: 12px; }
 .toolbar { justify-content: space-between; align-items: flex-end; }
 .pager { margin: 12px 0 0; }
 
+/* Orders page */
+.card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.card-header h2 { font-size: 1rem; margin: 0; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn-sm { padding: 4px 10px; font-size: 0.85rem; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 14px; }
+.tab {
+  font: inherit; font-size: 0.88rem; white-space: nowrap; cursor: pointer; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent; color: var(--muted);
+}
+.tab:hover { color: var(--text); }
+.tab[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.card > .form-row { margin-bottom: 4px; }
+.form-actions { justify-content: flex-end; margin: 0; }
+.sample-bar { margin: 0; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 8px; }
+.form-actions .muted { margin-right: auto; }
+
+/* Popup */
+.modal {
+  width: min(960px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+.modal::backdrop { background: rgb(0 0 0 / 0.45); }
+.modal > :not(.modal-header) { padding: 0 20px 20px; }
+.modal-header {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px; background: var(--surface); border-bottom: 1px solid var(--border); margin-bottom: 16px;
+}
+.modal-header h2 { font-size: 1.05rem; }
+
 /* Feedback */
 .alert { padding: 10px 14px; border-radius: 8px; border: 1px solid transparent; }
 .alert-error { background: var(--off-soft); color: var(--off); }
