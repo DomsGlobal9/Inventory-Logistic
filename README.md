@@ -43,10 +43,11 @@ Scaleezy-Logistic/
 │           ├── route.py, controller.py, services.py
 │           ├── repository.py      # Calls Shiprocket /courier/serviceability/
 │           └── schemas.py
+├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
 │   ├── json/                  # LGD / district datasets
-│   ├── docs/                  # Dataset schema docs
+│   ├── docs/                  # Dataset schema docs, Postman collection
 │   └── tests/                 # Test scripts
 ├── requirements.txt
 └── README.md
@@ -76,6 +77,33 @@ python resources/tests/test_shiprocket_auth.py
 python resources/tests/test_shiprocket_pickup.py
 python resources/tests/test_shiprocket_serviceability.py
 ```
+
+### Frontend
+
+Minimal Vite + TypeScript UI (no framework) for every endpoint above. It calls the backend at `http://127.0.0.1:8001`; override with `VITE_API_BASE_URL` in `frontend/.env.local`.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+```text
+frontend/src/
+├── main.ts                    # Entrypoint: mounts the app
+├── app.ts                     # Layout + hash router; register new pages here
+├── config/env_config.ts       # API base URL
+├── core/                      # Shared: http.ts (fetch + errors), dom.ts (element builder), components.ts (UI pieces)
+├── styles/main.css
+├── health_app/                # Backend online/offline badge (GET /)
+├── pincode_app/               # types.ts, api.ts, page.ts
+└── shiprocket_app/
+    ├── shiprocket_auth_app/           # Session status, log in / log out
+    ├── shiprocket_pickup_app/         # List / add pickup locations
+    └── shiprocket_serviceability_app/ # Couriers and rates
+```
+
+Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` (HTTP calls), `page.ts` (UI).
 
 ---
 

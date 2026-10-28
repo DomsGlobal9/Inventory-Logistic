@@ -1,0 +1,98 @@
+{
+  "info": {
+    "name": "Scaleezy Logistic API",
+    "description": "Local Scaleezy Logistic backend. Start it with: uvicorn src.main:app --reload --port 8001",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8001" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Root / health check",
+          "request": { "method": "GET", "url": "{{base_url}}/" }
+        }
+      ]
+    },
+    {
+      "name": "Postal Code",
+      "item": [
+        {
+          "name": "Pincode details (internal dataset)",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/postal-code/560001?source=internal" }
+        },
+        {
+          "name": "Pincode details (India Post API)",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/postal-code/560001?source=external" }
+        }
+      ]
+    },
+    {
+      "name": "Shiprocket Auth",
+      "item": [
+        {
+          "name": "Login",
+          "request": { "method": "POST", "url": "{{base_url}}/api/v1/shiprocket/auth/login" }
+        },
+        {
+          "name": "Session status",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/auth/status" }
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "url": "{{base_url}}/api/v1/shiprocket/auth/logout" }
+        }
+      ]
+    },
+    {
+      "name": "Shiprocket Pickup Locations",
+      "item": [
+        {
+          "name": "List pickup locations",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/pickup-locations" }
+        },
+        {
+          "name": "Add pickup location (creates a permanent address in Shiprocket)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/shiprocket/pickup-locations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup_location\": \"Boutique Main Store\",\n  \"name\": \"Priya Sharma\",\n  \"email\": \"store@example.com\",\n  \"phone\": \"9876543210\",\n  \"address\": \"Shop 12, MG Road\",\n  \"address_2\": \"Near City Mall\",\n  \"city\": \"Bengaluru\",\n  \"state\": \"Karnataka\",\n  \"country\": \"India\",\n  \"pin_code\": \"560001\"\n}",
+              "options": { "raw": { "language": "json" } }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shiprocket Serviceability",
+      "item": [
+        {
+          "name": "Prepaid, 0.5 kg",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5" }
+        },
+        {
+          "name": "Cash on Delivery, 1 kg with dimensions",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=true&weight=1&length=30&breadth=25&height=5&declared_value=1499" }
+        },
+        {
+          "name": "Air only",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001&cod=false&weight=0.5&mode=Air" }
+        },
+        {
+          "name": "Return (customer to boutique)",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=560001&delivery_postcode=500001&cod=false&weight=0.5&is_return=true&declared_value=1499" }
+        },
+        {
+          "name": "Error example: missing cod and weight (422)",
+          "request": { "method": "GET", "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001" }
+        }
+      ]
+    }
+  ]
+}
