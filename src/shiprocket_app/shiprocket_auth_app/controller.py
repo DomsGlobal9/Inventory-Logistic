@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from src.core.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
+from src.shiprocket_app.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
 from src.shiprocket_app.shiprocket_auth_app.services import (
     ShiprocketAuthService,
     ShiprocketCredentialsError,

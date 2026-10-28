@@ -1,5 +1,5 @@
 from typing import Any, Dict
-from src.core.shiprocket_client import (
+from src.shiprocket_app.shiprocket_client import (
     ShiprocketHttpClient,
     ShiprocketUnavailableError,
     shiprocket_http,

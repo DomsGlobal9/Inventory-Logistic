@@ -27,11 +27,13 @@ Scaleezy-Logistic/
 │   │   ├── repository.py      # Data access (SQLite, LGD JSON, India Post API)
 │   │   ├── models.py          # Table definitions
 │   │   └── schemas.py         # Pydantic request/response models
-│   └── shiprocket_auth_app/   # Shiprocket login / logout / token cache
-│       ├── route.py, controller.py, services.py
-│       ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
-│       ├── models.py          # Cached token (10-day validity)
-│       └── schemas.py
+│   └── shiprocket_app/        # All Shiprocket features
+│       ├── shiprocket_router.py   # Shiprocket router (/shiprocket): common point for every shiprocket_<topic>_app
+│       └── shiprocket_auth_app/   # Login / logout / token cache
+│           ├── route.py, controller.py, services.py
+│           ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
+│           ├── models.py          # Cached token (10-day validity)
+│           └── schemas.py
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
 │   ├── json/                  # LGD / district datasets
@@ -53,7 +55,7 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | GET | `/api/v1/shiprocket/auth/status` | Session status and expiry (no Shiprocket call) |
 | POST | `/api/v1/shiprocket/auth/logout` | Invalidate the cached token |
 
-Other Shiprocket modules get a token with `await shiprocket_auth_service.get_token()`; it logs in automatically when needed and refreshes a day before the 10-day expiry.
+Other Shiprocket modules (`src/shiprocket_app/shiprocket_<topic>_app/`, included in `shiprocket_router.py`) get a token with `await shiprocket_auth_service.get_token()`; it logs in automatically when needed and refreshes a day before the 10-day expiry.
 
 Tests: `python resources/tests/test_shiprocket_auth.py` (offline) or add `--live` to also hit Shiprocket's free login/logout.
 
