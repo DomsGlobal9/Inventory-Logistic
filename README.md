@@ -13,17 +13,25 @@ Scaleezy-Logistic/
 │   ├── main.py                # Entrypoint: app = create_app()
 │   ├── app.py                 # create_app(): middleware, lifespan, root endpoint
 │   ├── main_router.py         # Main router (/api/v1): common point for every feature router
+│   ├── config/                # All configuration, named <topic>_config.py
+│   │   ├── env_config.py      # Settings loaded from .env
+│   │   └── shiprocket_config.py  # Shiprocket base URL, endpoint paths, token TTL
 │   ├── core/                  # Shared infrastructure
-│   │   ├── config.py          # Settings loaded from .env
-│   │   └── database.py        # SQLite / JSON dataset helpers
+│   │   ├── database.py        # SQLite / JSON dataset helpers
+│   │   └── shiprocket_client.py  # Shared Shiprocket HTTP client + errors
 │   ├── utils/                 # Shared helpers (formatters)
-│   └── pincode_app/           # Pincode feature
-│       ├── route.py           # HTTP endpoints
-│       ├── controller.py      # Request validation, error → HTTP mapping
-│       ├── services.py        # Business logic, response shaping
-│       ├── repository.py      # Data access (SQLite, LGD JSON, India Post API)
-│       ├── models.py          # Table definitions
-│       └── schemas.py         # Pydantic request/response models
+│   ├── pincode_app/           # Pincode feature
+│   │   ├── route.py           # HTTP endpoints
+│   │   ├── controller.py      # Request validation, error → HTTP mapping
+│   │   ├── services.py        # Business logic, response shaping
+│   │   ├── repository.py      # Data access (SQLite, LGD JSON, India Post API)
+│   │   ├── models.py          # Table definitions
+│   │   └── schemas.py         # Pydantic request/response models
+│   └── shiprocket_auth_app/   # Shiprocket login / logout / token cache
+│       ├── route.py, controller.py, services.py
+│       ├── repository.py      # Calls Shiprocket /auth/login and /auth/logout
+│       ├── models.py          # Cached token (10-day validity)
+│       └── schemas.py
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
 │   ├── json/                  # LGD / district datasets
@@ -34,6 +42,20 @@ Scaleezy-Logistic/
 ```
 
 To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` with `route.py`, `controller.py`, `services.py` (plus `repository.py` / `models.py` / `schemas.py` if it needs them) and include its router in `src/main_router.py`.
+
+### Shiprocket
+
+`.env` needs `SHIPROCKET_BASE_URL` (defaults to `https://apiv2.shiprocket.in/v1/external`), `USEREMAIL` and `USERPASSWORD` (a Shiprocket **API user**, not the main login).
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/shiprocket/auth/login` | Log in and cache the token (the token is never returned) |
+| GET | `/api/v1/shiprocket/auth/status` | Session status and expiry (no Shiprocket call) |
+| POST | `/api/v1/shiprocket/auth/logout` | Invalidate the cached token |
+
+Other Shiprocket modules get a token with `await shiprocket_auth_service.get_token()`; it logs in automatically when needed and refreshes a day before the 10-day expiry.
+
+Tests: `python resources/tests/test_shiprocket_auth.py` (offline) or add `--live` to also hit Shiprocket's free login/logout.
 
 ---
 

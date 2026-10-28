@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from src.main_router import main_router
+from src.core.shiprocket_client import shiprocket_http
 from src.pincode_app.services import postal_code_service
 
 
@@ -9,6 +10,7 @@ from src.pincode_app.services import postal_code_service
 async def lifespan(app: FastAPI):
     yield
     await postal_code_service.close()
+    await shiprocket_http.close()
 
 
 def create_app() -> FastAPI:

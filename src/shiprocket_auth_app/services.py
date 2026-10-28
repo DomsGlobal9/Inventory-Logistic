@@ -1,0 +1,97 @@
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+from src.config.env_config import settings
+from src.core.shiprocket_client import ShiprocketAPIError
+from src.shiprocket_auth_app.models import ShiprocketToken
+from src.shiprocket_auth_app.repository import ShiprocketAuthRepository
+
+logger = logging.getLogger(__name__)
+
+
+class ShiprocketCredentialsError(Exception):
+    """USEREMAIL / USERPASSWORD are missing from .env."""
+
+
+class ShiprocketAuthService:
+    """Logs in to Shiprocket and caches the token. Other modules call get_token()."""
+
+    def __init__(self, repository: Optional[ShiprocketAuthRepository] = None):
+        self.repository = repository or ShiprocketAuthRepository()
+        self._token: Optional[ShiprocketToken] = None
+        self._lock = asyncio.Lock()
+
+    def _credentials(self) -> tuple:
+        email = (settings.USEREMAIL or "").strip()
+        password = settings.USERPASSWORD.get_secret_value()
+        if not email or not password:
+            raise ShiprocketCredentialsError(
+                "Shiprocket credentials are not configured. Set USEREMAIL and USERPASSWORD in .env."
+            )
+        return email, password
+
+    async def _login(self) -> ShiprocketToken:
+        email, password = self._credentials()
+        payload = await self.repository.login(email, password)
+        company_id = payload.get("company_id")
+        self._token = ShiprocketToken(
+            token=payload["token"],
+            email=payload.get("email") or email,
+            company_id=str(company_id) if company_id is not None else None,
+            issued_at=datetime.now(timezone.utc),
+        )
+        logger.info("Logged in to Shiprocket; token valid until %s", self._token.expires_at.isoformat())
+        return self._token
+
+    async def get_token(self, force_refresh: bool = False) -> str:
+        """Return a usable token, logging in when none is cached or it is close to expiry."""
+        if not force_refresh and self._token and self._token.is_usable():
+            return self._token.token
+
+        async with self._lock:
+            if not force_refresh and self._token and self._token.is_usable():
+                return self._token.token
+            return (await self._login()).token
+
+    def invalidate(self) -> None:
+        """Drop the cached token (e.g. after Shiprocket rejects it with 401)."""
+        self._token = None
+
+    def status(self) -> dict:
+        token = self._token
+        if token is None:
+            return {"authenticated": False, "message": "No active Shiprocket session"}
+        return {
+            "authenticated": token.is_usable(),
+            "email": token.email,
+            "company_id": token.company_id,
+            "issued_at": token.issued_at,
+            "expires_at": token.expires_at,
+            "refresh_after": token.refresh_after,
+            "message": "Shiprocket session active" if token.is_usable() else "Shiprocket token is due for refresh",
+        }
+
+    async def login(self) -> dict:
+        await self.get_token(force_refresh=True)
+        result = self.status()
+        result["message"] = "Logged in to Shiprocket successfully"
+        return result
+
+    async def logout(self) -> dict:
+        async with self._lock:
+            token = self._token
+            if token is None:
+                return {"logged_out": False, "message": "No active Shiprocket session"}
+            try:
+                await self.repository.logout(token.token)
+            except ShiprocketAPIError as exc:
+                if exc.status_code != 401:
+                    raise
+                logger.info("Shiprocket token was already invalid at logout")
+            finally:
+                self._token = None
+        return {"logged_out": True, "message": "Logged out from Shiprocket successfully"}
+
+
+shiprocket_auth_service = ShiprocketAuthService()

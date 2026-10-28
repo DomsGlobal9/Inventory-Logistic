@@ -1,6 +1,6 @@
 import logging
 from typing import Any, Dict, List, Optional
-from src.core.config import settings, PROJECT_ROOT, RESOURCES_DIR
+from src.config.env_config import settings, PROJECT_ROOT, RESOURCES_DIR
 from src.utils.formatters import format_name
 from src.pincode_app.repository import PostalCodeRepository, IndiaPostRepository
 
