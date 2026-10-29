@@ -1,35 +1,34 @@
 import { h } from '../../core/dom';
-import { alertBox, card, dash, page, resultArea, table } from '../../core/components';
+import { alertBox, dash, page, resultArea, rupees, table, tabs } from '../../core/components';
 import { pager } from '../../core/pagination';
 import { getDiscrepancies, getStatement, getWalletBalance } from './api';
 import type { StatementEntry } from './types';
 
-const rupees = (value: number | null) => (value === null ? '—' : `₹${value.toFixed(2)}`);
-
-export function renderAccountPage(): HTMLElement {
+function walletCard(): HTMLElement {
   const wallet = resultArea();
-  const statement = resultArea();
-  const discrepancies = resultArea();
-
   wallet.loading();
   getWalletBalance()
     .then((w) =>
       wallet.show(
-        h('div', { class: 'stat' }, h('span', { class: 'stat-value' }, rupees(w.balance)), h('span', { class: 'muted' }, 'available for courier charges')),
-        w.balance < 200 ? alertBox('warning', 'Low balance: recharge the Shiprocket wallet before assigning couriers (AWB).') : null,
+        h('div', { class: 'stat' }, h('span', { class: 'muted' }, 'Wallet balance'), h('span', { class: 'stat-value' }, rupees(w.balance))),
+        w.balance < 200 ? alertBox('warning', 'Low balance: recharge before assigning couriers (AWB).') : null,
       ),
     )
     .catch((error) => wallet.error(error));
+  return h('section', { class: 'card' }, wallet.el);
+}
 
-  const loadStatement = async (pageNumber = 1) => {
-    statement.loading();
+function statementTab(): HTMLElement {
+  const area = resultArea();
+  const load = async (pageNumber = 1) => {
+    area.loading();
     try {
       const data = await getStatement(pageNumber);
-      statement.show(
+      area.show(
         table<StatementEntry>(
           [
             { label: 'Date', value: (e) => dash(e.created_at) },
-            { label: 'Description', value: (e) => dash(e.description) },
+            { label: 'Description', value: (e) => dash(e.description), wrap: true },
             { label: 'Order / AWB', value: (e) => [e.channel_order_id ?? e.order_id, e.awb_code].filter(Boolean).join(' · ') || '—' },
             { label: 'Debit', value: (e) => rupees(e.debit_amount), align: 'right' },
             { label: 'Credit', value: (e) => rupees(e.credit_amount), align: 'right' },
@@ -38,35 +37,38 @@ export function renderAccountPage(): HTMLElement {
           data.entries,
           'No transactions yet',
         ),
-        pager(data.pagination, (p) => void loadStatement(p), 'entry'),
+        pager(data.pagination, (p) => void load(p), 'entry'),
       );
     } catch (error) {
-      statement.error(error);
+      area.error(error);
     }
   };
-  void loadStatement();
+  void load();
+  return area.el;
+}
 
-  discrepancies.loading();
+function discrepanciesTab(): HTMLElement {
+  const area = resultArea();
+  area.loading();
   getDiscrepancies()
     .then((d) =>
-      discrepancies.show(
+      area.show(
         d.total === 0
           ? alertBox('success', d.message ?? 'No weight discrepancies')
-          : h(
-              'div',
-              { class: 'stack' },
-              alertBox('warning', d.message ?? `${d.total} discrepancy(ies)`),
-              h('pre', { class: 'json' }, JSON.stringify(d.discrepancies, null, 2)),
-            ),
+          : h('div', { class: 'stack' }, alertBox('warning', d.message ?? `${d.total} discrepancy(ies)`), h('pre', { class: 'json' }, JSON.stringify(d.discrepancies, null, 2))),
       ),
     )
-    .catch((error) => discrepancies.error(error));
+    .catch((error) => area.error(error));
+  return area.el;
+}
 
+export function renderAccountPage(): HTMLElement {
   return page(
     'Account',
-    'Shiprocket wallet, transactions and weight discrepancies (read-only).',
-    card('Wallet balance', wallet.el),
-    card('Statement', statement.el),
-    card('Weight discrepancies', h('p', { class: 'muted' }, 'When the courier weighs a parcel heavier than declared, Shiprocket charges the difference.'), discrepancies.el),
+    walletCard(),
+    h('section', { class: 'card' }, tabs([
+      { label: 'Statement', render: statementTab },
+      { label: 'Weight discrepancies', render: discrepanciesTab },
+    ])),
   );
 }

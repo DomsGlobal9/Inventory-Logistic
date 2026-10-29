@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     USEREMAIL: str = ""
     USERPASSWORD: SecretStr = SecretStr("")
 
+    # iThink Logistics (values come from .env). Staging: https://pre-alpha.ithinklogistics.com/api_v3
+    ITHINK_BASE_URL: str = "https://my.ithinklogistics.com/api_v3"
+    ITHINK_ACCESS_TOKEN: SecretStr = SecretStr("")
+    ITHINK_SECRET_KEY: SecretStr = SecretStr("")
+
     model_config = SettingsConfigDict(
         env_file=_find_env_file(),
         env_file_encoding="utf-8",

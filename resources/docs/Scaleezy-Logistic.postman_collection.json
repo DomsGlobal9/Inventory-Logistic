@@ -23,6 +23,16 @@
       "key": "product_id",
       "value": "0",
       "description": "A Shiprocket product ID from List products"
+    },
+    {
+      "key": "ithink_awb",
+      "value": "0",
+      "description": "An iThink AWB number (from Create order or Orders)"
+    },
+    {
+      "key": "ithink_warehouse_id",
+      "value": "0",
+      "description": "iThink warehouse ID (from Add warehouse or the iThink panel)"
     }
   ],
   "item": [
@@ -53,6 +63,35 @@
           "request": {
             "method": "GET",
             "url": "{{base_url}}/api/v1/postal-code/560001?source=external"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Logistics (all partners)",
+      "item": [
+        {
+          "name": "Compare quotes (Shiprocket + iThink)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/logistics/quotes?pickup_postcode=500001&delivery_postcode=560038&weight=0.5&declared_value=2499"
+          }
+        },
+        {
+          "name": "Book chosen quote (CHARGED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/logistics/shipments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"ithink\",\n  \"courier_id\": \"maruti:surface\",\n  \"order_number\": \"SCZ-1003\",\n  \"pickup\": {\n    \"postcode\": \"500001\",\n    \"shiprocket_location\": \"Primary\",\n    \"ithink_warehouse_id\": 94\n  },\n  \"customer\": {\n    \"name\": \"Ananya Rao\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ananya.rao@gmail.com\",\n    \"address\": \"Flat 402, Lake View Apartments\",\n    \"address_2\": \"Near Indiranagar Metro\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"pincode\": \"560038\"\n  },\n  \"items\": [\n    {\n      \"name\": \"Silk Saree - Maroon\",\n      \"quantity\": 1,\n      \"price\": 2499,\n      \"hsn_code\": \"5007\"\n    }\n  ],\n  \"payment\": \"prepaid\",\n  \"weight\": 0.5,\n  \"length\": 30,\n  \"breadth\": 25,\n  \"height\": 5,\n  \"reseller_name\": \"Scaleezy Boutique\"\n}"
+            }
           }
         }
       ]
@@ -153,6 +192,28 @@
           "request": {
             "method": "GET",
             "url": "{{base_url}}/api/v1/shiprocket/serviceability?pickup_postcode=500001&delivery_postcode=560001"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shiprocket Courier",
+      "item": [
+        {
+          "name": "Assign AWB (CHARGED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/shiprocket/courier/assign-awb",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shipment_id\": \"{{shipment_id}}\",\n  \"courier_id\": 10\n}"
+            }
           }
         }
       ]
@@ -450,6 +511,300 @@
           "request": {
             "method": "GET",
             "url": "{{base_url}}/api/v1/shiprocket/postcodes/560038"
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Warehouses & Locations",
+      "item": [
+        {
+          "name": "States",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/states"
+          }
+        },
+        {
+          "name": "Cities of a state",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/cities?state_id=36"
+          }
+        },
+        {
+          "name": "List warehouses",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/warehouses?page=1&per_page=10"
+          }
+        },
+        {
+          "name": "Get warehouse",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/warehouses/{{ithink_warehouse_id}}"
+          }
+        },
+        {
+          "name": "Add warehouse (free, needs iThink approval)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/warehouses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company_name\": \"Scaleezy Boutique\",\n  \"address1\": \"Shop 12, MG Road\",\n  \"address2\": \"Near City Mall\",\n  \"mobile\": \"9876543210\",\n  \"pincode\": \"500001\",\n  \"city_id\": 4492,\n  \"state_id\": 36\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Rates",
+      "item": [
+        {
+          "name": "Pincode check",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/pincode/560038"
+          }
+        },
+        {
+          "name": "Rate card by zone",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/rates/zones?from_pincode=500001&weight=0.5&product_mrp=1499&payment=prepaid"
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Orders",
+      "item": [
+        {
+          "name": "Sync order (no courier, no charge)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/orders/sync",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_number\": \"SCZ-1001\",\n  \"order_date\": \"2026-10-29\",\n  \"total_amount\": 2499,\n  \"customer\": {\n    \"name\": \"Ananya Rao\",\n    \"address\": \"Flat 402, Lake View Apartments\",\n    \"address_2\": \"Near Indiranagar Metro\",\n    \"pincode\": \"560038\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ananya@example.com\"\n  },\n  \"products\": [\n    {\n      \"name\": \"Silk Saree - Maroon\",\n      \"sku\": \"SAR-MAR-001\",\n      \"quantity\": 1,\n      \"price\": 2499,\n      \"hsn_code\": \"5007\"\n    }\n  ],\n  \"length\": 30,\n  \"width\": 25,\n  \"height\": 5,\n  \"weight\": 0.5,\n  \"payment_mode\": \"prepaid\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create order + book courier (CHARGED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_number\": \"SCZ-1002\",\n  \"order_date\": \"2026-10-29\",\n  \"total_amount\": 2499,\n  \"customer\": {\n    \"name\": \"Ananya Rao\",\n    \"address\": \"Flat 402, Lake View Apartments\",\n    \"address_2\": \"Near Indiranagar Metro\",\n    \"pincode\": \"560038\",\n    \"city\": \"Bengaluru\",\n    \"state\": \"Karnataka\",\n    \"phone\": \"9876543210\",\n    \"email\": \"ananya@example.com\"\n  },\n  \"products\": [\n    {\n      \"name\": \"Silk Saree - Maroon\",\n      \"sku\": \"SAR-MAR-001\",\n      \"quantity\": 1,\n      \"price\": 2499,\n      \"hsn_code\": \"5007\"\n    }\n  ],\n  \"length\": 30,\n  \"width\": 25,\n  \"height\": 5,\n  \"weight\": 0.5,\n  \"payment_mode\": \"prepaid\",\n  \"pickup_address_id\": 94,\n  \"courier\": \"delhivery\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Orders by date range",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/orders?start_date=2026-10-01&end_date=2026-10-29&page=1"
+          }
+        },
+        {
+          "name": "Order by AWB",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/orders?awb_numbers={{ithink_awb}}"
+          }
+        },
+        {
+          "name": "Order count (max 3 months)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/orders/count?start_date=2026-08-01&end_date=2026-10-29"
+          }
+        },
+        {
+          "name": "AWBs in a 30-minute window",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/orders/awbs?start=2026-10-29T10:00:00&end=2026-10-29T10:30:00"
+          }
+        },
+        {
+          "name": "Track (max 10 AWBs)",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/orders/track?awb_numbers={{ithink_awb}}"
+          }
+        },
+        {
+          "name": "Cancel orders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/orders/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"awb_numbers\": [\n    \"{{ithink_awb}}\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Update payment (COD -> prepaid)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/orders/update-payment",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"awb_number\": \"{{ithink_awb}}\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Shipping Documents",
+      "item": [
+        {
+          "name": "Shipping label",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/shipping/label?awb_numbers={{ithink_awb}}&page_size=A4"
+          }
+        },
+        {
+          "name": "Manifest",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/shipping/manifest?awb_numbers={{ithink_awb}}"
+          }
+        },
+        {
+          "name": "Invoice",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/shipping/invoice?awb_numbers={{ithink_awb}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink NDR",
+      "item": [
+        {
+          "name": "Reattempt delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/ndr",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shipments\": [\n    {\n      \"awb_number\": \"{{ithink_awb}}\",\n      \"action\": \"reattempt\",\n      \"reattempt_date\": \"2026-11-01\",\n      \"reattempt_time\": \"15:00:00\",\n      \"mobile\": \"9876543210\",\n      \"address_type\": \"home\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Return to origin (RTO, charged)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/ithink/ndr",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shipments\": [\n    {\n      \"awb_number\": \"{{ithink_awb}}\",\n      \"action\": \"rto\",\n      \"rto_remark\": \"Customer refused\"\n    }\n  ]\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Remittance",
+      "item": [
+        {
+          "name": "Remittance summary",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/remittances?date=2026-10-28"
+          }
+        },
+        {
+          "name": "Remittance shipments",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/remittances/details?date=2026-10-28"
+          }
+        }
+      ]
+    },
+    {
+      "name": "iThink Stores",
+      "item": [
+        {
+          "name": "Connected stores",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/stores"
+          }
+        },
+        {
+          "name": "Platform IDs",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/stores/platforms"
+          }
+        },
+        {
+          "name": "Store order numbers",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/stores/orders?platform_id=2&start_date=2026-10-01&end_date=2026-10-29"
+          }
+        },
+        {
+          "name": "Store order details",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/ithink/stores/orders/details?platform_id=2&order_numbers=4289479049381"
           }
         }
       ]

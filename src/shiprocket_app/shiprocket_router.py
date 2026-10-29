@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from src.shiprocket_app.shiprocket_auth_app.route import router as shiprocket_auth_router
 from src.shiprocket_app.shiprocket_pickup_app.route import router as shiprocket_pickup_router
 from src.shiprocket_app.shiprocket_serviceability_app.route import router as shiprocket_serviceability_router
+from src.shiprocket_app.shiprocket_courier_app.route import router as shiprocket_courier_router
 from src.shiprocket_app.shiprocket_orders_app.route import router as shiprocket_orders_router
 from src.shiprocket_app.shiprocket_returns_app.route import router as shiprocket_returns_router
 from src.shiprocket_app.shiprocket_shipments_app.route import router as shiprocket_shipments_router
@@ -17,6 +18,7 @@ shiprocket_router = APIRouter(prefix="/shiprocket")
 shiprocket_router.include_router(shiprocket_auth_router)
 shiprocket_router.include_router(shiprocket_pickup_router)
 shiprocket_router.include_router(shiprocket_serviceability_router)
+shiprocket_router.include_router(shiprocket_courier_router)
 shiprocket_router.include_router(shiprocket_orders_router)
 shiprocket_router.include_router(shiprocket_returns_router)
 shiprocket_router.include_router(shiprocket_shipments_router)

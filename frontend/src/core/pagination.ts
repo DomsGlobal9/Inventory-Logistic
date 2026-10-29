@@ -1,4 +1,5 @@
 import { h } from './dom';
+import { iconButton } from './components';
 
 export interface Pagination {
   total: number;
@@ -10,14 +11,21 @@ export interface Pagination {
   total_known?: boolean; // false when Shiprocket only says "there is a next page"
 }
 
-// "Page 1 of 3 · 45 item(s)  ← Prev  Next →" (or "Page 1" when the total is unknown); nothing for an empty list.
+// The one pager used on every list: "45 orders · Page 1 of 3  ‹ ›". Nothing for an empty list.
 export function pager(p: Pagination, onPage: (page: number) => void, noun = 'item'): HTMLElement | null {
   if (p.total <= 0 && p.count <= 0) return null;
   const hasNext = p.has_next ?? p.current_page < p.total_pages;
-  const prev = h('button', { type: 'button', class: 'btn btn-ghost', disabled: p.current_page <= 1 }, '← Prev');
-  const next = h('button', { type: 'button', class: 'btn btn-ghost', disabled: !hasNext }, 'Next →');
-  prev.addEventListener('click', () => onPage(p.current_page - 1));
-  next.addEventListener('click', () => onPage(p.current_page + 1));
-  const label = p.total_known === false ? `Page ${p.current_page}` : `Page ${p.current_page} of ${p.total_pages} · ${p.total} ${noun}(s)`;
-  return h('div', { class: 'actions pager' }, h('span', { class: 'muted' }, label), prev, next);
+  const plural = (n: number) => `${n} ${n === 1 ? noun : noun.endsWith('y') ? `${noun.slice(0, -1)}ies` : `${noun}s`}`;
+  const label = p.total_known === false ? `Page ${p.current_page}` : `${plural(p.total)} · Page ${p.current_page} of ${Math.max(p.total_pages, 1)}`;
+  return h(
+    'div',
+    { class: 'pager' },
+    h('span', {}, label),
+    h(
+      'div',
+      { class: 'row-actions' },
+      iconButton('chevronLeft', 'Previous page', { variant: 'secondary', disabled: p.current_page <= 1, onClick: () => onPage(p.current_page - 1) }),
+      iconButton('chevronRight', 'Next page', { variant: 'secondary', disabled: !hasNext, onClick: () => onPage(p.current_page + 1) }),
+    ),
+  );
 }

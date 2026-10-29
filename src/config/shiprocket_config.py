@@ -23,6 +23,7 @@ class ShiprocketEndpoints:
 
     # Courier serviceability & rates
     COURIER_SERVICEABILITY = "/courier/serviceability/"
+    ASSIGN_AWB = "/courier/assign/awb"  # books the courier: charged to the Shiprocket wallet
 
     # Orders
     CREATE_CUSTOM_ORDER = "/orders/create/adhoc"

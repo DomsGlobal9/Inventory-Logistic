@@ -1,5 +1,5 @@
 import { h, formValues } from '../core/dom';
-import { card, dash, field, keyValues, page, resultArea, table, withBusy } from '../core/components';
+import { button, card, dash, field, keyValues, page, resultArea, table, withBusy } from '../core/components';
 import { getPincodeDetails } from './api';
 import type { PincodeDetails, PincodeSource, PostOffice } from './types';
 
@@ -32,7 +32,7 @@ function renderDetails(data: PincodeDetails): HTMLElement {
 
 export function renderPincodePage(): HTMLElement {
   const result = resultArea();
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Look up');
+  const submit = button('Look up', { icon: 'search', type: 'submit' });
 
   const form = h(
     'form',
@@ -61,5 +61,5 @@ export function renderPincodePage(): HTMLElement {
     });
   });
 
-  return page('Pincode lookup', 'State, district and post offices for an Indian PIN code.', card('Search', form, result.el));
+  return page('Pincode lookup', card('Search', form, result.el));
 }

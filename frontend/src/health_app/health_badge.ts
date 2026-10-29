@@ -1,11 +1,11 @@
 import { badge } from '../core/components';
 import { getHealth } from './api';
 
-// Header badge showing whether the backend is reachable (GET /).
+// Badge showing whether the backend is reachable (GET /). Used in Settings.
 export function renderHealthBadge(): HTMLElement {
-  const el = badge('Checking backend…');
+  const el = badge('Checking…');
   getHealth()
-    .then((health) => el.replaceWith(badge(`Backend online · v${health.version}`, 'ok')))
-    .catch(() => el.replaceWith(badge('Backend offline', 'off')));
+    .then((health) => el.replaceWith(badge(`Online · v${health.version}`, 'ok')))
+    .catch(() => el.replaceWith(badge('Offline', 'off')));
   return el;
 }

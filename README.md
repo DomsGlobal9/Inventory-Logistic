@@ -15,7 +15,9 @@ Scaleezy-Logistic/
 │   ├── main_router.py         # Main router (/api/v1): common point for every feature router
 │   ├── config/                # All configuration, named <topic>_config.py
 │   │   ├── env_config.py      # Settings loaded from .env
-│   │   └── shiprocket_config.py  # Shiprocket base URL, endpoint paths, token TTL
+│   │   ├── shiprocket_config.py  # Shiprocket base URL, endpoint paths, token TTL
+│   │   ├── ithink_config.py   # iThink base / tracking URLs, endpoint paths
+│   │   └── logistics_config.py   # Enabled partners, quote timeout
 │   ├── core/                  # Shared infrastructure
 │   │   └── database.py        # SQLite / JSON dataset helpers
 │   ├── utils/                 # Shared helpers (formatters)
@@ -56,17 +58,44 @@ Scaleezy-Logistic/
 │       ├── shiprocket_account_app/     # Wallet balance, statement, weight discrepancies
 │       └── shiprocket_countries_app/   # Countries, states/zones, PIN code localities
 │           # each: route.py, controller.py, services.py, repository.py, schemas.py
+│   ├── ithink_app/            # All iThink Logistics features
+│   │   ├── ithink_router.py       # iThink router (/ithink): common point for every ithink_<topic>_app
+│   │   ├── ithink_client.py       # Shared iThink HTTP client + errors (POST {"data": {...}} with credentials)
+│   │   ├── ithink_errors.py       # iThink error → HTTP error mapping, "no data found" detection
+│   │   ├── ithink_schemas.py      # Shared DateRange, Product, AwbResult, list helpers
+│   │   ├── ithink_warehouse_app/  # States, cities, get / add warehouse
+│   │   ├── ithink_rates_app/      # Pincode check, rate card by zone
+│   │   ├── ithink_orders_app/     # Create (books AWB) / sync / list / count / AWBs / cancel / payment / track
+│   │   ├── ithink_shipping_app/   # Label, manifest, invoice PDFs
+│   │   ├── ithink_ndr_app/        # Failed delivery: reattempt or RTO
+│   │   ├── ithink_remittance_app/ # COD remittance summary + shipments
+│   │   └── ithink_store_app/      # Connected stores and their orders
+│   └── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
 │   ├── json/                  # LGD / district datasets
-│   ├── docs/                  # Dataset schema docs, Postman collection
+│   ├── docs/                  # Dataset schema docs, Postman collection, adr/ (architecture decisions)
 │   └── tests/                 # Test scripts
 ├── requirements.txt
 └── README.md
 ```
 
 To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` with `route.py`, `controller.py`, `services.py` (plus `repository.py` / `models.py` / `schemas.py` if it needs them) and include its router in `src/main_router.py`.
+
+### Logistics (all partners)
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/logistics/quotes` | Ask Shiprocket and iThink at the same time for the route (PIN → PIN, weight, COD, value); one list, cheapest first. `serviceable: false` when no courier delivers |
+| POST | `/api/v1/logistics/shipments` | ⚠️ Book the chosen quote (`provider` + `courier_id`) with that partner only; charged by the partner. Shiprocket: create order → assign AWB. iThink: create order (books the AWB). `booked: false` + `message` when the order was created but no courier assigned |
+
+The frontend's **Ship an order** page runs this flow: fill the order → *Check couriers* (both partners, by PIN code) → pick one → *Book*. A partner's couriers can only be booked when the pickup is known to it (Shiprocket pickup location / iThink warehouse ID).
+
+```bash
+python resources/tests/test_logistics_quotes.py    # --live also asks both partners
+python resources/tests/test_logistics_booking.py   # offline only: nothing is booked
+```
 
 ### Shiprocket
 
@@ -80,6 +109,7 @@ To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` wi
 | GET | `/api/v1/shiprocket/pickup-locations` | List all pickup locations |
 | POST | `/api/v1/shiprocket/pickup-locations` | Add a pickup location (`pickup_location` name must be unique) |
 | GET | `/api/v1/shiprocket/serviceability` | Couriers, rates and delivery estimates between two PIN codes (pass `order_id`, or `cod` + `weight`) |
+| POST | `/api/v1/shiprocket/courier/assign-awb` | ⚠️ Book a courier for a shipment: `{"shipment_id", "courier_id"}` (charged to the Shiprocket wallet) |
 | GET | `/api/v1/shiprocket/orders` | List orders (`page`, `per_page`, `search`, `from_date`, `to_date`, `filter_by` + `filter`, `sort`). `status` = `new`, `on_hold`, `ready_to_ship`, `pickup_scheduled`, `in_transit`, `delivered`, `cancelled`, `rto` or `returns` groups Shiprocket's status text and filters the latest 1000 orders |
 | POST | `/api/v1/shiprocket/orders` | Create a custom order (status NEW; no courier, no charge). `sub_total` is computed if omitted; an item without `sku` gets one from its name (`Silk Saree - Maroon` → `SILK-SAREE-MAROON`) |
 | PUT | `/api/v1/shiprocket/orders` | Update an order by `channel_order_id` (Shiprocket only changes items, payment, dimensions; before AWB) |
@@ -118,6 +148,51 @@ python resources/tests/test_shiprocket_products.py
 python resources/tests/test_shiprocket_account.py
 python resources/tests/test_shiprocket_countries.py
 ```
+
+### iThink Logistics
+
+`.env` needs `ITHINK_ACCESS_TOKEN` and `ITHINK_SECRET_KEY` (optional `ITHINK_BASE_URL`, default `https://my.ithinklogistics.com/api_v3`; staging is `https://pre-alpha.ithinklogistics.com/api_v3`). Tracking goes to `api.ithinklogistics.com` automatically in production.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/ithink/states` | States (`country_id`, India = 101) |
+| GET | `/api/v1/ithink/cities` | Cities of a state (`state_id`) |
+| GET | `/api/v1/ithink/warehouses` | All warehouses of the account, approved first (`page`, `per_page`, `search`) |
+| GET | `/api/v1/ithink/warehouses/{warehouse_id}` | One warehouse |
+| POST | `/api/v1/ithink/warehouses` | Add a warehouse (free; iThink approves it) |
+| GET | `/api/v1/ithink/pincode/{pincode}` | Which couriers serve a PIN (prepaid / COD / pickup) |
+| GET | `/api/v1/ithink/rates/zones` | Rate card per zone from one pickup PIN |
+| POST | `/api/v1/ithink/orders` | ⚠️ Create an order **and book a courier + AWB** (charged to the iThink wallet) |
+| POST | `/api/v1/ithink/orders/sync` | Push an order to the iThink panel without a courier (shows under Stores → platform 21 "API"). Each item needs an `hsn_code` |
+| GET | `/api/v1/ithink/orders` | Orders by `start_date` + `end_date`, `awb_numbers` or `order_no` (50 per `page`) |
+| GET | `/api/v1/ithink/orders/count` | Order count in a date range (max 3 months) |
+| GET | `/api/v1/ithink/orders/awbs` | AWBs created between `start` and `end` (max 30 minutes) |
+| GET | `/api/v1/ithink/orders/track` | Tracking timeline (`awb_numbers`, max 10) |
+| POST | `/api/v1/ithink/orders/cancel` | Cancel by AWB: `{"awb_numbers": [...]}` (max 100) |
+| POST | `/api/v1/ithink/orders/update-payment` | COD → prepaid: `{"awb_number": "..."}` |
+| GET | `/api/v1/ithink/shipping/label` | Label PDF URL (`awb_numbers`, `page_size` A4/A5/A6, `show_*` flags) |
+| GET | `/api/v1/ithink/shipping/manifest` | Manifest PDF URL |
+| GET | `/api/v1/ithink/shipping/invoice` | Invoice PDF URL |
+| POST | `/api/v1/ithink/ndr` | Failed delivery: `reattempt` (needs a date) or `rto` (needs a remark) |
+| GET | `/api/v1/ithink/remittances` | COD remittance summary for a `date` |
+| GET | `/api/v1/ithink/remittances/details` | Shipments paid in that remittance |
+| GET | `/api/v1/ithink/stores` | Connected stores (sales channels) |
+| GET | `/api/v1/ithink/stores/platforms` | Platform IDs for the store order APIs |
+| GET | `/api/v1/ithink/stores/orders` | Order numbers a channel pushed (`platform_id`, dates) |
+| GET | `/api/v1/ithink/stores/orders/details` | Details of those orders (`platform_id`, `order_numbers`) |
+
+iThink reports most errors as HTTP 200 with `"status": "error"`; the client turns them into errors, and "No data found" answers become empty lists. Wrong input comes back as 400 with iThink's message, rejected credentials as 502.
+
+Tests (offline by default; `--live` also calls the free, read-only iThink endpoints; nothing is created or charged):
+
+```bash
+python resources/tests/test_ithink_apis.py
+```
+
+### Architecture decisions
+
+- [Logistics plan](resources/docs/LOGISTICS_PLAN.md): destination, rules, steps and target API for the multi-partner logistics layer (Shiprocket, iThink Logistics, more later).
+- [ADR-001: Multi-provider logistics layer](resources/docs/adr/ADR-001-multi-provider-logistics-layer.md): one provider-neutral `logistics_app` (Shiprocket, iThink, more later) with cached, parallel rate comparison (~10–20 ms cached, ≈ 300 ms uncached), single-provider booking/tracking, and webhook-based tracking. Status: Proposed.
 
 ### Frontend
 

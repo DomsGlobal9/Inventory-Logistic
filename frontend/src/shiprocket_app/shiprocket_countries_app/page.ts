@@ -1,13 +1,13 @@
 import { h, formValues } from '../../core/dom';
-import { card, dash, field, keyValues, page, resultArea, table, withBusy } from '../../core/components';
+import { badge, button, dash, field, keyValues, page, resultArea, table, tabs, withBusy } from '../../core/components';
 import { getPostcode, listCountries, listZones } from './api';
 import type { Zone } from './types';
 
 const INDIA_ID = 99;
 
-function postcodeCard(): HTMLElement {
+function postcodeTab(): HTMLElement {
   const result = resultArea();
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Look up');
+  const submit = button('Look up', { icon: 'search', type: 'submit' });
   const form = h(
     'form',
     { class: 'form-row' },
@@ -36,19 +36,20 @@ function postcodeCard(): HTMLElement {
       }
     });
   });
-  return card("PIN code lookup (Shiprocket's data)", form, result.el);
+  return h('div', { class: 'stack' }, form, result.el);
 }
 
-function zonesCard(): HTMLElement {
+function zonesTab(): HTMLElement {
   const select = h('select', { name: 'country' }, h('option', {}, 'Loading countries…'));
+  const count = badge('…');
   const result = resultArea();
 
   const loadZones = async (countryId: number) => {
     result.loading();
     try {
       const data = await listZones(countryId);
+      count.textContent = `${data.total} states`;
       result.show(
-        h('p', { class: 'muted' }, `${data.total} state(s) / zone(s)`),
         table<Zone>(
           [
             { label: 'Name', value: (z) => dash(z.name) },
@@ -65,23 +66,22 @@ function zonesCard(): HTMLElement {
 
   listCountries()
     .then((data) => {
-      select.replaceChildren(
-        ...data.countries.map((c) => h('option', { value: c.id ?? '' }, `${c.name} (${c.iso_code_2}, ${c.isd_code})`)),
-      );
+      select.replaceChildren(...data.countries.map((c) => h('option', { value: c.id ?? '' }, `${c.name} (${c.iso_code_2}, ${c.isd_code})`)));
       select.value = String(INDIA_ID);
       void loadZones(INDIA_ID);
     })
     .catch((error) => result.error(error));
   select.addEventListener('change', () => void loadZones(Number(select.value)));
 
-  return card('Countries & states', h('div', { class: 'form-row' }, field('Country', select)), result.el);
+  return h('div', { class: 'stack' }, h('div', { class: 'form-row' }, field('Country', select), count), result.el);
 }
 
 export function renderCountriesPage(): HTMLElement {
   return page(
     'Countries & PIN codes',
-    'Location data from Shiprocket: country codes, states and PIN code localities (read-only).',
-    postcodeCard(),
-    zonesCard(),
+    h('section', { class: 'card' }, tabs([
+      { label: 'PIN lookup', render: postcodeTab },
+      { label: 'Countries & states', render: zonesTab },
+    ])),
   );
 }

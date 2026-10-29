@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from src.main_router import main_router
 from src.shiprocket_app.shiprocket_client import shiprocket_http
+from src.ithink_app.ithink_client import ithink_http
 from src.pincode_app.services import postal_code_service
 
 
@@ -11,6 +12,7 @@ async def lifespan(app: FastAPI):
     yield
     await postal_code_service.close()
     await shiprocket_http.close()
+    await ithink_http.close()
 
 
 def create_app() -> FastAPI:

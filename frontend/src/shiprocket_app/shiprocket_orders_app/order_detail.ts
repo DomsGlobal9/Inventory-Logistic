@@ -1,5 +1,5 @@
 import { h, formValues } from '../../core/dom';
-import { alertBox, badge, dash, field, keyValues, resultArea, table, withBusy } from '../../core/components';
+import { alertBox, badge, button, dash, field, keyValues, resultArea, rupees, table, tabs, withBusy } from '../../core/components';
 import type { PickupLocation } from '../shiprocket_pickup_app/types';
 import { cancelOrders, changePickupLocation, getOrder, updateDeliveryAddress, updateDeliveryAddressBulk } from './api';
 import { pickupSelect } from './order_form';
@@ -27,7 +27,7 @@ async function saveAddress(orderId: number, otherIds: number[], body: DeliveryAd
 
 function addressForm(order: OrderDetail, onDone: Notify): HTMLElement {
   const result = resultArea();
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Update address');
+  const submit = button('Update address', { icon: 'pencil', type: 'submit' });
   const form = h(
     'form',
     { class: 'form-grid' },
@@ -42,10 +42,10 @@ function addressForm(order: OrderDetail, onDone: Notify): HTMLElement {
     field('Country', input('country', order.customer_country ?? 'India', { required: true })),
     field(
       'Also apply to orders',
-      input('other_order_ids', null, { pattern: '[\\d,\\s]*', placeholder: '16161617, 16161618' }),
-      'Optional: other Shiprocket order IDs, comma-separated',
+      input('other_order_ids', null, { pattern: '[\\d,\\s]*', placeholder: 'Optional: 16161617, 16161618' }),
     ),
-    h('div', { class: 'form-footer' }, submit, result.el),
+    h('div', { class: 'form-footer actions form-actions' }, submit),
+    h('div', { class: 'form-footer' }, result.el),
   );
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -76,8 +76,8 @@ function pickupForm(order: OrderDetail, pickups: PickupLocation[], onDone: Notif
   const result = resultArea();
   const select = pickupSelect('pickup_location', pickups);
   select.value = order.pickup_location ?? select.value;
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Change pickup');
-  const form = h('form', { class: 'form-row' }, field('Pickup location', select), submit, result.el);
+  const submit = button('Change pickup', { icon: 'warehouse', type: 'submit' });
+  const form = h('form', { class: 'stack' }, h('div', { class: 'form-row' }, field('Pickup location', select), submit), result.el);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void withBusy(submit, async () => {
@@ -96,45 +96,56 @@ export const isEditable = (status: string | null) => /^(NEW|ON HOLD|HOLD|PENDING
 
 function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Notify, onEdit?: (orderId: number) => Promise<void>): HTMLElement {
   const cancelled = (order.status ?? '').toUpperCase().startsWith('CANCEL');
-  const editButton = onEdit && isEditable(order.status) ? h('button', { type: 'button', class: 'btn btn-secondary' }, 'Edit order') : null;
-  editButton?.addEventListener('click', () => withBusy(editButton, () => onEdit!(order.id!)));
-  const cancelButton = h('button', { type: 'button', class: 'btn btn-danger' }, 'Cancel order');
-  const cancelResult = resultArea();
-  cancelButton.addEventListener('click', () => {
-    if (!confirm(`Cancel order #${order.id}? This cannot be undone.`)) return;
-    void withBusy(cancelButton, async () => {
-      try {
-        reload((await cancelOrders([order.id!])).message);
-      } catch (error) {
-        cancelResult.error(error);
-      }
-    });
-  });
+  const actionResult = resultArea();
+  const edit =
+    onEdit && isEditable(order.status)
+      ? button('Edit order', { icon: 'pencil', variant: 'secondary', small: true, onClick: (b) => withBusy(b, () => onEdit(order.id!)) })
+      : null;
+  const cancel = cancelled
+    ? null
+    : button('Cancel order', {
+        icon: 'ban',
+        variant: 'danger',
+        small: true,
+        onClick: (b) => {
+          if (!confirm(`Cancel order #${order.id}? This cannot be undone.`)) return;
+          void withBusy(b, async () => {
+            try {
+              reload((await cancelOrders([order.id!])).message);
+            } catch (error) {
+              actionResult.error(error);
+            }
+          });
+        },
+      });
 
-  return h(
-    'div',
-    { class: 'stack' },
-    keyValues([
-      ['Shiprocket order', `#${order.id}`],
-      ['Order number', dash(order.channel_order_id)],
-      ['Status', badge(dash(order.status), cancelled ? 'off' : 'neutral')],
-      ['Customer', `${dash(order.customer_name)} · ${dash(order.customer_phone)}`],
-      ['Deliver to', [order.customer_address, order.customer_address_2, order.customer_city, order.customer_state, order.customer_pincode].filter(Boolean).join(', ') || '—'],
-      ['Pickup location', dash(order.pickup_location)],
-      ['Payment', dash(order.payment_method)],
-      ['Total', order.total === null ? '—' : `₹${order.total.toFixed(2)}`],
-      ['Order date', dash(order.order_date ?? order.created_at)],
-    ]),
-    table<OrderProduct>(
-      [
-        { label: 'Product', value: (p) => dash(p.name) },
-        { label: 'SKU', value: (p) => dash(p.sku) },
-        { label: 'Units', value: (p) => dash(p.quantity), align: 'right' },
-        { label: 'Price', value: (p) => (p.selling_price === null ? '—' : `₹${p.selling_price.toFixed(2)}`), align: 'right' },
-      ],
-      order.products,
-      'No products',
-    ),
+  const details = () =>
+    h(
+      'div',
+      { class: 'stack' },
+      keyValues([
+        ['Order number', dash(order.channel_order_id)],
+        ['Status', badge(dash(order.status), cancelled ? 'off' : 'neutral')],
+        ['Customer', `${dash(order.customer_name)} · ${dash(order.customer_phone)}`],
+        ['Payment', dash(order.payment_method)],
+        ['Deliver to', [order.customer_address, order.customer_address_2, order.customer_city, order.customer_state, order.customer_pincode].filter(Boolean).join(', ') || '—'],
+        ['Total', rupees(order.total)],
+        ['Pickup location', dash(order.pickup_location)],
+        ['Order date', dash(order.order_date ?? order.created_at)],
+      ]),
+      table<OrderProduct>(
+        [
+          { label: 'Product', value: (p) => dash(p.name) },
+          { label: 'SKU', value: (p) => dash(p.sku) },
+          { label: 'Units', value: (p) => dash(p.quantity), align: 'right' },
+          { label: 'Price', value: (p) => rupees(p.selling_price), align: 'right' },
+        ],
+        order.products,
+        'No products',
+      ),
+    );
+
+  const shipments = () =>
     table<OrderShipment>(
       [
         { label: 'Shipment', value: (s) => dash(s.id) },
@@ -144,19 +155,23 @@ function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Noti
       ],
       order.shipments,
       'No shipment yet',
-    ),
-    cancelled
-      ? alertBox('info', 'This order is cancelled.')
-      : h(
-          'div',
-          { class: 'stack' },
-          h('h3', {}, 'Change pickup location'),
-          pickupForm(order, pickups, reload),
-          h('h3', {}, 'Update delivery address'),
-          addressForm(order, reload),
-          h('div', { class: 'actions' }, editButton, cancelButton),
-          cancelResult.el,
-        ),
+    );
+
+  return h(
+    'div',
+    { class: 'stack' },
+    edit || cancel ? h('div', { class: 'actions form-actions' }, edit, cancel) : null,
+    actionResult.el,
+    tabs([
+      { label: 'Details', render: details },
+      { label: `Shipments (${order.shipments.length})`, render: shipments },
+      ...(cancelled
+        ? []
+        : [
+            { label: 'Delivery address', render: () => addressForm(order, reload) },
+            { label: 'Pickup location', render: () => pickupForm(order, pickups, reload) },
+          ]),
+    ]),
   );
 }
 

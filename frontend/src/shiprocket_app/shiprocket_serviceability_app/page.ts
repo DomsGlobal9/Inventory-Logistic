@@ -1,9 +1,8 @@
 import { h, formValues } from '../../core/dom';
-import { alertBox, badge, card, dash, field, page, resultArea, table, withBusy } from '../../core/components';
+import { alertBox, badge, button, card, dash, field, page, resultArea, rupees, table, withBusy } from '../../core/components';
 import { checkServiceability } from './api';
 import type { CourierOption, ServiceabilityQuery, ServiceabilityResult } from './types';
 
-const rupees = (value: number | null) => (value === null ? '—' : `₹${value.toFixed(2)}`);
 
 function renderResult(data: ServiceabilityResult): HTMLElement {
   if (!data.serviceable) return alertBox('warning', `Not serviceable: ${data.message}`);
@@ -66,34 +65,34 @@ const num = (name: string, placeholder: string, step = '0.01') =>
 
 export function renderServiceabilityPage(): HTMLElement {
   const result = resultArea();
-  result.show(h('p', { class: 'muted' }, 'Fill in the shipment and click “Check couriers”.'));
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Check couriers');
+  const submit = button('Check couriers', { icon: 'search', type: 'submit' });
 
   const form = h(
     'form',
     { class: 'form-grid' },
-    field('Pickup PIN code', pin('pickup_postcode', '500001'), 'Boutique location'),
-    field('Delivery PIN code', pin('delivery_postcode', '560001'), 'Customer location'),
+    field('Pickup PIN code', pin('pickup_postcode', '500001')),
+    field('Delivery PIN code', pin('delivery_postcode', '560001')),
     field('Payment', h('select', { name: 'payment' }, h('option', { value: 'prepaid' }, 'Prepaid'), h('option', { value: 'cod' }, 'Cash on Delivery'))),
-    field('Weight (kg)', h('input', { name: 'weight', type: 'number', min: 0.01, step: '0.01', value: '0.5' }), 'Leave empty if using an order ID'),
+    field('Weight (kg)', h('input', { name: 'weight', type: 'number', min: 0.01, step: '0.01', value: '0.5' })),
     field('Length (cm)', num('length', 'optional', '1')),
     field('Breadth (cm)', num('breadth', 'optional', '1')),
     field('Height (cm)', num('height', 'optional', '1')),
-    field('Order value (₹)', num('declared_value', 'Required for returns')),
+    field('Order value (₹)', num('declared_value', 'Needed for returns')),
     field('Mode', h('select', { name: 'mode' }, h('option', { value: '' }, 'Any'), h('option', { value: 'Surface' }, 'Surface'), h('option', { value: 'Air' }, 'Air'))),
-    field('Shiprocket order ID', h('input', { name: 'order_id', inputmode: 'numeric', placeholder: 'optional' }), 'Replaces payment + weight'),
+    field('Shiprocket order ID', h('input', { name: 'order_id', inputmode: 'numeric', placeholder: 'Instead of payment + weight' })),
     h(
       'div',
       { class: 'checks' },
       h('label', {}, h('input', { type: 'checkbox', name: 'is_return' }), ' Return shipment'),
       h('label', {}, h('input', { type: 'checkbox', name: 'only_local' }), ' Hyperlocal only'),
     ),
-    h('div', { class: 'form-footer' }, submit),
+    h('div', { class: 'form-footer actions form-actions' }, submit),
   );
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const query = toQuery(formValues(form), form);
+    couriers.hidden = false;
     void withBusy(submit, async () => {
       result.loading('Asking Shiprocket…');
       try {
@@ -104,10 +103,7 @@ export function renderServiceabilityPage(): HTMLElement {
     });
   });
 
-  return page(
-    'Courier serviceability',
-    'Couriers, rates and delivery estimates between two PIN codes. Read-only: nothing is booked or charged.',
-    card('Shipment', form),
-    card('Available couriers', result.el),
-  );
+  const couriers = card('Available couriers', result.el);
+  couriers.hidden = true; // shown after the first check
+  return page('Courier serviceability', card('Shipment', form), couriers);
 }

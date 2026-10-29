@@ -1,5 +1,5 @@
 import { h } from '../../core/dom';
-import { alertBox, badge, card, dash, formatDate, keyValues, page, resultArea, withBusy } from '../../core/components';
+import { alertBox, badge, button, dash, formatDate, iconButton, keyValues, page, panel, resultArea, withBusy } from '../../core/components';
 import { getAuthStatus, login, logout } from './api';
 import type { ShiprocketAuthStatus } from './types';
 
@@ -30,37 +30,34 @@ export function renderAuthPage(): HTMLElement {
     }
   };
 
-  const loginButton = h('button', { type: 'button', class: 'btn' }, 'Log in');
-  const logoutButton = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Log out');
-  const statusButton = h('button', { type: 'button', class: 'btn btn-ghost' }, 'Refresh status');
-
-  loginButton.addEventListener('click', () =>
-    withBusy(loginButton, async () => {
-      try {
-        const status = await login();
-        result.show(renderStatus(status, status.message));
-      } catch (error) {
-        result.error(error);
-      }
-    }),
-  );
-  logoutButton.addEventListener('click', () =>
-    withBusy(logoutButton, async () => {
-      try {
-        await refresh((await logout()).message);
-      } catch (error) {
-        result.error(error);
-      }
-    }),
-  );
-  statusButton.addEventListener('click', () => withBusy(statusButton, () => refresh()));
+  const loginButton = button('Log in', {
+    icon: 'logIn',
+    onClick: (b) =>
+      withBusy(b, async () => {
+        try {
+          const status = await login();
+          result.show(renderStatus(status, status.message));
+        } catch (error) {
+          result.error(error);
+        }
+      }),
+  });
+  const logoutButton = button('Log out', {
+    icon: 'logOut',
+    variant: 'secondary',
+    onClick: (b) =>
+      withBusy(b, async () => {
+        try {
+          await refresh((await logout()).message);
+        } catch (error) {
+          result.error(error);
+        }
+      }),
+  });
+  const statusButton = iconButton('refresh', 'Refresh status', { onClick: (b) => withBusy(b, () => refresh()) });
 
   result.loading();
   void refresh();
 
-  return page(
-    'Shiprocket session',
-    'The backend logs in with the API user from .env and caches the token. Other pages log in automatically when needed.',
-    card('Session', h('div', { class: 'actions' }, loginButton, logoutButton, statusButton), result.el),
-  );
+  return page('Shiprocket session', panel('Session', [statusButton, logoutButton, loginButton], result.el));
 }

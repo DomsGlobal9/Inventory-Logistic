@@ -1,5 +1,6 @@
-import { h, formValues } from '../../core/dom';
-import { alertBox, badge, dash, field, openModal, page, resultArea, table, withBusy } from '../../core/components';
+import { h } from '../../core/dom';
+import { alertBox, badge, button, dash, editButton, openModal, page, panel, resultArea, rupees, searchBox, table, viewButton, withBusy } from '../../core/components';
+import { pager } from '../../core/pagination';
 import { listPickupLocations } from '../shiprocket_pickup_app/api';
 import type { PickupLocation } from '../shiprocket_pickup_app/types';
 import { exportOrders, getOrder, listOrders } from './api';
@@ -22,7 +23,7 @@ const STATUS_TABS: { value: OrderStatusGroup | ''; label: string }[] = [
   { value: 'returns', label: 'Returns' },
 ];
 
-const statusBadge = (status: string | null) => {
+export const statusBadge = (status: string | null) => {
   const s = (status ?? '').toUpperCase();
   return badge(dash(status), s.startsWith('CANCEL') || s.startsWith('RTO') ? 'off' : s === 'DELIVERED' ? 'ok' : 'neutral');
 };
@@ -74,19 +75,13 @@ export function renderOrdersPage(): HTMLElement {
   // ---------- List ----------
 
   const renderList = (data: OrderList) => {
-    const { current_page, total_pages, total } = data.pagination;
-    const prev = h('button', { type: 'button', class: 'btn btn-ghost', disabled: current_page <= 1 }, '← Prev');
-    const next = h('button', { type: 'button', class: 'btn btn-ghost', disabled: current_page >= total_pages }, 'Next →');
-    prev.addEventListener('click', () => void loadList(current_page - 1));
-    next.addEventListener('click', () => void loadList(current_page + 1));
-
-    const actions = (o: OrderSummary) => {
-      const view = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'View');
-      view.addEventListener('click', () => o.id && showDetail(o.id));
-      const edit = isEditable(o.status) ? h('button', { type: 'button', class: 'btn btn-secondary btn-sm' }, 'Edit') : null;
-      edit?.addEventListener('click', () => o.id && withBusy(edit, () => openEdit(o.id!)));
-      return h('div', { class: 'row-actions' }, view, edit);
-    };
+    const actions = (o: OrderSummary) =>
+      h(
+        'div',
+        { class: 'row-actions' },
+        viewButton(() => o.id && showDetail(o.id)),
+        isEditable(o.status) ? editButton((b) => o.id && withBusy(b, () => openEdit(o.id!))) : null,
+      );
 
     const tabLabel = STATUS_TABS.find((t) => t.value === status)?.label ?? '';
     list.show(
@@ -95,16 +90,16 @@ export function renderOrdersPage(): HTMLElement {
           { label: 'Order', value: (o) => h('div', {}, h('strong', {}, `#${dash(o.id)}`), h('div', { class: 'muted' }, dash(o.channel_order_id))) },
           { label: 'Date', value: (o) => dash(o.created_at) },
           { label: 'Customer', value: (o) => h('div', {}, dash(o.customer_name), h('div', { class: 'muted' }, dash(o.customer_phone))) },
-          { label: 'Items', value: (o) => o.products.map((p) => `${p.name} × ${p.quantity}`).join(', ') || '—' },
-          { label: 'Total', value: (o) => (o.total === null ? '—' : `₹${o.total.toFixed(2)}`), align: 'right' },
+          { label: 'Items', value: (o) => o.products.map((p) => `${p.name} × ${p.quantity}`).join(', ') || '—', wrap: true },
+          { label: 'Total', value: (o) => rupees(o.total), align: 'right' },
           { label: 'Payment', value: (o) => dash(o.payment_method) },
           { label: 'Status', value: (o) => statusBadge(o.status) },
-          { label: 'Actions', value: actions },
+          { label: '', value: actions, align: 'right' },
         ],
         data.orders,
-        search ? `No orders match “${search}”` : status ? `No ${tabLabel.toLowerCase()} orders` : 'No orders yet. Click “+ Create order” to add one.',
+        search ? `No orders match “${search}”` : status ? `No ${tabLabel.toLowerCase()} orders` : 'No orders yet',
       ),
-      total > 0 ? h('div', { class: 'actions pager' }, h('span', { class: 'muted' }, `Page ${current_page} of ${total_pages} · ${total} order(s)`), prev, next) : null,
+      pager(data.pagination, (p) => void loadList(p), 'order'),
     );
   };
 
@@ -118,39 +113,37 @@ export function renderOrdersPage(): HTMLElement {
     }
   };
 
-  // ---------- Toolbar: status tabs, search, create, export ----------
+  // ---------- Toolbar: status filter, search, create, export ----------
 
-  const tabs = STATUS_TABS.map((t) => {
-    const tab = h('button', { type: 'button', class: 'tab', 'aria-pressed': String(t.value === status) }, t.label);
-    tab.addEventListener('click', () => {
+  const filters = STATUS_TABS.map((t) => {
+    const pill = h('button', { type: 'button', class: 'tab', 'aria-pressed': String(t.value === status) }, t.label);
+    pill.addEventListener('click', () => {
       status = t.value;
-      tabs.forEach((other, i) => other.setAttribute('aria-pressed', String(STATUS_TABS[i].value === status)));
+      filters.forEach((other, i) => other.setAttribute('aria-pressed', String(STATUS_TABS[i].value === status)));
       void loadList(1);
     });
-    return tab;
+    return pill;
   });
 
-  const searchButton = h('button', { type: 'submit', class: 'btn btn-ghost' }, 'Search');
-  const searchForm = h('form', { class: 'form-row' }, field('Search', h('input', { name: 'search', type: 'search', placeholder: 'Order number or AWB' })), searchButton);
-  searchForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    search = formValues(searchForm).search;
-    void withBusy(searchButton, () => loadList(1));
+  const searchForm = searchBox('Search order number or AWB', (text) => {
+    search = text;
+    return loadList(1);
   });
 
-  const createButton = h('button', { type: 'button', class: 'btn', disabled: true }, '+ Create order');
-  createButton.addEventListener('click', openCreate);
-
-  const exportButton = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Export CSV');
-  exportButton.addEventListener('click', () => {
-    if (!confirm("Shiprocket will email a CSV of all orders to the API user's email. Continue?")) return;
-    void withBusy(exportButton, async () => {
-      try {
-        notice.show(alertBox('success', (await exportOrders()).message));
-      } catch (error) {
-        notice.error(error);
-      }
-    });
+  const createButton = button('Create order', { icon: 'plus', disabled: true, onClick: openCreate });
+  const exportButton = button('Export', {
+    icon: 'download',
+    variant: 'secondary',
+    onClick: (b) => {
+      if (!confirm("Shiprocket will email a CSV of all orders to the API user's email. Continue?")) return;
+      void withBusy(b, async () => {
+        try {
+          notice.show(alertBox('success', (await exportOrders()).message));
+        } catch (error) {
+          notice.error(error);
+        }
+      });
+    },
   });
 
   // The create/edit forms need the pickup locations.
@@ -165,13 +158,10 @@ export function renderOrdersPage(): HTMLElement {
 
   return page(
     'Orders',
-    'Create, edit and track Shiprocket orders. Creating or editing an order books no courier and costs nothing.',
-    h(
-      'section',
-      { class: 'card' },
-      h('div', { class: 'card-header' }, h('h2', {}, 'All orders'), h('div', { class: 'row-actions' }, exportButton, createButton)),
-      h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by status' }, ...tabs),
-      searchForm,
+    panel(
+      'All orders',
+      [searchForm, exportButton, createButton],
+      h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by status' }, ...filters),
       notice.el,
       list.el,
     ),

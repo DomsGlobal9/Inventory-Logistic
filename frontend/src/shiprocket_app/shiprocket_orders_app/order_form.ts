@@ -1,5 +1,5 @@
 import { h, formValues } from '../../core/dom';
-import { alertBox, field, resultArea, withBusy } from '../../core/components';
+import { alertBox, button, field, iconButton, resultArea, withBusy } from '../../core/components';
 import { getPincodeDetails } from '../../pincode_app/api';
 import type { PickupLocation } from '../shiprocket_pickup_app/types';
 import { createOrder, updateOrder } from './api';
@@ -69,7 +69,7 @@ export function readAddress(values: Record<string, string>, prefix: string): Cus
 export function itemRow(onChange: () => void, item?: Partial<OrderItem>): HTMLElement {
   const cell = (key: keyof OrderItem, attrs: Attrs) =>
     h('input', { 'data-item': key, required: true, ...attrs, ...(item?.[key] !== undefined ? { value: String(item[key]) } : {}) });
-  const remove = h('button', { type: 'button', class: 'btn btn-ghost', 'aria-label': 'Remove item' }, '✕');
+  const remove = iconButton('x', 'Remove item');
   const row = h(
     'div',
     { class: 'item-row' },
@@ -193,22 +193,18 @@ export function renderOrderForm(
   });
   shippingBlock.querySelectorAll('input').forEach((el) => (el.disabled = true));
 
-  const submit = h('button', { type: 'submit', class: 'btn' }, editing ? 'Save changes' : 'Create order');
-  const addItemButton = h('button', { type: 'button', class: 'btn btn-ghost' }, '+ Add item');
-  addItemButton.addEventListener('click', () => addItem());
-  const sampleButton = editing ? null : h('button', { type: 'button', class: 'btn btn-secondary' }, 'Fill sample data');
+  const submit = button(editing ? 'Save changes' : 'Create order', { icon: editing ? 'pencil' : 'plus', type: 'submit' });
+  const addItemButton = button('Add item', { icon: 'plus', variant: 'ghost', small: true, onClick: () => addItem() });
+  const sampleButton = editing ? null : button('Fill sample', { icon: 'zap', variant: 'secondary' });
 
   const form = h(
     'form',
     { class: 'stack' },
     editing
-      ? alertBox('info', 'Shiprocket only applies changes to items, payment and package before a courier is assigned. Use the order details to change the delivery address or pickup location.')
+      ? alertBox('info', 'Items, payment and package can change only before a courier is assigned. Address and pickup are changed in the order details.')
       : null,
     phoneHidden
-      ? alertBox('warning', "Shiprocket hides the customer's phone from this API user, so please enter it again. To stop this, allow Buyer's Details Access for the API user in Shiprocket (Settings → API).")
-      : null,
-    sampleButton
-      ? h('div', { class: 'actions sample-bar' }, h('span', { class: 'muted' }, 'Testing? Fill the whole form with a sample order (3 items).'), sampleButton)
+      ? alertBox('warning', "Shiprocket hides the customer's phone; enter it again (or enable Buyer's Details Access in Shiprocket → Settings → API).")
       : null,
     h(
       'fieldset',
@@ -217,7 +213,7 @@ export function renderOrderForm(
       h(
         'div',
         { class: 'form-grid' },
-        field('Order number', required('channel_order_id', { maxlength: 50, placeholder: 'SCZ-1001', readonly: editing }), editing ? 'Cannot be changed' : 'Your own unique number'),
+        field('Order number', required('channel_order_id', { maxlength: 50, placeholder: 'SCZ-1001', readonly: editing })),
         field('Pickup location', pickupSelect('pickup_location', pickups)),
         field('Payment', h('select', { name: 'payment_method' }, h('option', { value: 'Prepaid' }, 'Prepaid'), h('option', { value: 'COD' }, 'Cash on Delivery'))),
         field('Sender name on label', input('reseller_name', { placeholder: 'Boutique name (optional)' })),
@@ -237,11 +233,11 @@ export function renderOrderForm(
         field('Length (cm)', required('length', { type: 'number', min: 0.6, step: '0.1', value: 30 })),
         field('Breadth (cm)', required('breadth', { type: 'number', min: 0.6, step: '0.1', value: 25 })),
         field('Height (cm)', required('height', { type: 'number', min: 0.6, step: '0.1', value: 5 })),
-        field('Shipping charges (₹)', input('shipping_charges', { type: 'number', min: 0, step: '0.01', value: 0 }), 'What the customer pays for delivery'),
+        field('Shipping charges (₹)', input('shipping_charges', { type: 'number', min: 0, step: '0.01', value: 0 })),
         field('Total discount (₹)', discount),
       ),
     ),
-    h('div', { class: 'actions form-actions' }, h('span', { class: 'muted' }, 'Sub total: ', subTotal), submit),
+    h('div', { class: 'actions form-actions' }, h('span', { class: 'muted' }, 'Sub total: ', subTotal), sampleButton, submit),
     result.el,
   );
 

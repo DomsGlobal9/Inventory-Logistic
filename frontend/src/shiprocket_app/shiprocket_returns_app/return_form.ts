@@ -1,5 +1,5 @@
 import { h, formValues } from '../../core/dom';
-import { field, resultArea, withBusy } from '../../core/components';
+import { button, field, resultArea, withBusy } from '../../core/components';
 import type { PickupLocation } from '../shiprocket_pickup_app/types';
 import { addressFields, itemRow, pickupSelect, readAddress, readItems } from '../shiprocket_orders_app/order_form';
 import type { CustomerAddress } from '../shiprocket_orders_app/types';
@@ -41,15 +41,13 @@ export function renderReturnForm(pickups: PickupLocation[], onSaved: (message: s
   const addItem = (item?: Parameters<typeof itemRow>[1]) => items.append(itemRow(() => {}, item));
   addItem();
 
-  const addItemButton = h('button', { type: 'button', class: 'btn btn-ghost' }, '+ Add item');
-  addItemButton.addEventListener('click', () => addItem());
-  const sampleButton = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Fill sample data');
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Create return');
+  const addItemButton = button('Add item', { icon: 'plus', variant: 'ghost', small: true, onClick: () => addItem() });
+  const sampleButton = button('Fill sample', { icon: 'zap', variant: 'secondary' });
+  const submit = button('Create return', { icon: 'plus', type: 'submit' });
 
   const form = h(
     'form',
     { class: 'stack' },
-    h('div', { class: 'actions sample-bar' }, h('span', { class: 'muted' }, 'Testing? Fill the form with a sample return.'), sampleButton),
     h(
       'fieldset',
       {},
@@ -57,7 +55,7 @@ export function renderReturnForm(pickups: PickupLocation[], onSaved: (message: s
       h(
         'div',
         { class: 'form-grid' },
-        field('Return number', required('channel_order_id', { maxlength: 50, placeholder: 'RET-SCZ-1001' }), 'Unique, e.g. RET- + order number'),
+        field('Return number', required('channel_order_id', { maxlength: 50, placeholder: 'RET-SCZ-1001' })),
         field('Return to (boutique)', pickupSelect('return_to', pickups)),
         field('Reason', h('select', { name: 'return_reason' }, ...RETURN_REASONS.map((r) => h('option', { value: r }, r)))),
         field('Original payment', h('select', { name: 'payment_method' }, h('option', { value: 'Prepaid' }, 'Prepaid'), h('option', { value: 'COD' }, 'Cash on Delivery'))),
@@ -78,7 +76,7 @@ export function renderReturnForm(pickups: PickupLocation[], onSaved: (message: s
         field('Height (cm)', required('height', { type: 'number', min: 0.6, step: '0.1', value: 5 })),
       ),
     ),
-    h('div', { class: 'actions form-actions' }, submit),
+    h('div', { class: 'actions form-actions' }, sampleButton, submit),
     result.el,
   );
 

@@ -1,10 +1,8 @@
 import { h } from '../../core/dom';
-import { badge, card, dash, keyValues, openModal, page, resultArea, table } from '../../core/components';
+import { badge, dash, keyValues, openModal, page, resultArea, rupees, table, tabs, viewButton } from '../../core/components';
 import { pager } from '../../core/pagination';
 import { getProduct, listInventory, listProducts } from './api';
 import type { InventoryItem, Product } from './types';
-
-const rupees = (value: number | null) => (value === null ? '—' : `₹${value.toFixed(2)}`);
 
 function showProduct(productId: number): void {
   openModal(`Product #${productId}`, () => {
@@ -28,18 +26,16 @@ function showProduct(productId: number): void {
       )
       .catch((error) => area.error(error));
     return area.el;
-  });
+  }, 'md');
 }
 
-export function renderProductsPage(): HTMLElement {
-  const products = resultArea();
-  const inventory = resultArea();
-
-  const loadProducts = async (pageNumber = 1) => {
-    products.loading();
+function productsTab(): HTMLElement {
+  const area = resultArea();
+  const load = async (pageNumber = 1) => {
+    area.loading();
     try {
       const data = await listProducts(pageNumber);
-      products.show(
+      area.show(
         table<Product>(
           [
             { label: 'Product', value: (p) => h('div', {}, h('strong', {}, dash(p.name)), h('div', { class: 'muted' }, dash(p.sku))) },
@@ -48,30 +44,28 @@ export function renderProductsPage(): HTMLElement {
             { label: 'Qty', value: (p) => dash(p.quantity), align: 'right' },
             { label: 'Weight', value: (p) => dash(p.weight) },
             { label: 'Status', value: (p) => badge(dash(p.status), p.status === 'ACTIVE' ? 'ok' : 'neutral') },
-            {
-              label: '',
-              value: (p) => {
-                const view = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'View');
-                view.addEventListener('click', () => p.id && showProduct(p.id));
-                return view;
-              },
-            },
+            { label: '', value: (p) => viewButton(() => p.id && showProduct(p.id)), align: 'right' },
           ],
           data.products,
-          'No products. Shiprocket adds one for each new SKU in an order.',
+          'No products yet',
         ),
-        pager(data.pagination, (n) => void loadProducts(n), 'product'),
+        pager(data.pagination, (n) => void load(n), 'product'),
       );
     } catch (error) {
-      products.error(error);
+      area.error(error);
     }
   };
+  void load();
+  return area.el;
+}
 
-  const loadInventory = async (pageNumber = 1) => {
-    inventory.loading();
+function inventoryTab(): HTMLElement {
+  const area = resultArea();
+  const load = async (pageNumber = 1) => {
+    area.loading();
     try {
       const data = await listInventory(pageNumber);
-      inventory.show(
+      area.show(
         table<InventoryItem>(
           [
             { label: 'Product', value: (i) => h('div', {}, h('strong', {}, dash(i.name)), h('div', { class: 'muted' }, dash(i.sku))) },
@@ -83,20 +77,22 @@ export function renderProductsPage(): HTMLElement {
           data.inventory,
           'No inventory',
         ),
-        pager(data.pagination, (n) => void loadInventory(n), 'SKU'),
+        pager(data.pagination, (n) => void load(n), 'SKU'),
       );
     } catch (error) {
-      inventory.error(error);
+      area.error(error);
     }
   };
+  void load();
+  return area.el;
+}
 
-  void loadProducts();
-  void loadInventory();
-
+export function renderProductsPage(): HTMLElement {
   return page(
     'Products & inventory',
-    "Shiprocket's product catalogue and stock per SKU (read-only). Blocked = reserved by open orders.",
-    card('Products', products.el),
-    card('Inventory', inventory.el),
+    h('section', { class: 'card' }, tabs([
+      { label: 'Products', render: productsTab },
+      { label: 'Inventory', render: inventoryTab },
+    ])),
   );
 }
