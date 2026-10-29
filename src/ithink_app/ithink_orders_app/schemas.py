@@ -2,6 +2,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
+from src.config.order_config import MAX_ITEM_PRICE
 from src.ithink_app.ithink_schemas import AWB_PATTERN, AwbResult, DateRange, Product, split_list
 
 # ---------- Create / sync ----------
@@ -26,7 +27,7 @@ class OrderItem(BaseModel):
     name: str = Field(..., min_length=1, examples=["Silk Saree - Maroon"])
     sku: Optional[str] = Field(None, max_length=50, examples=["SILK-SAREE-MAROON"])
     quantity: int = Field(..., ge=1, examples=[1])
-    price: float = Field(..., ge=0, description="Price per unit (₹)", examples=[2499])
+    price: float = Field(..., ge=0, le=MAX_ITEM_PRICE, description=f"Price per unit (₹), at most ₹{MAX_ITEM_PRICE:g}", examples=[1])
     tax_rate: Optional[float] = Field(None, ge=0, description="GST %")
     # Required: iThink fails mid-way without it and still saves an order with no items.
     hsn_code: str = Field(..., min_length=2, max_length=10, description="HSN code, e.g. 5007 silk fabric, 6204 / 6211 women's garments", examples=["5007"])

@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from src.config.order_config import MAX_ITEM_PRICE
 from src.shiprocket_app.shiprocket_schemas import Pagination
 
 OrderStatusGroup = Literal[
@@ -31,7 +32,7 @@ class OrderItem(BaseModel):
     name: str = Field(..., min_length=1, examples=["Silk Saree - Maroon"])
     sku: Optional[str] = Field(None, max_length=50, description="Product code. Generated from the name when empty", examples=["SAR-MAR-001"])
     units: int = Field(..., ge=1, examples=[1])
-    selling_price: float = Field(..., ge=0, description="Price per unit in ₹, GST inclusive", examples=[2499])
+    selling_price: float = Field(..., ge=0, le=MAX_ITEM_PRICE, description=f"Price per unit in ₹, GST inclusive, at most ₹{MAX_ITEM_PRICE:g}", examples=[1])
     discount: Optional[float] = Field(None, ge=0, description="Discount in ₹")
     tax: Optional[float] = Field(None, ge=0, description="Tax percentage")
     hsn: Optional[str] = Field(None, description="HSN code")

@@ -23,8 +23,8 @@ RETURN = {
     "order_date": "2026-10-28T11:00:00",
     "customer": CUSTOMER,
     "return_to": BOUTIQUE,
-    "items": [{"name": "Silk Saree - Maroon", "units": 1, "selling_price": 2499, "return_reason": "Size not as expected"}],
-    "total_discount": 99,
+    "items": [{"name": "Silk Saree - Maroon", "units": 1, "selling_price": 1, "return_reason": "Size not as expected"}],
+    "total_discount": 0.5,
     "length": 30, "breadth": 25, "height": 5, "weight": 0.8,
 }
 
@@ -68,9 +68,9 @@ async def run_offline_tests(client: httpx.AsyncClient):
         assert sent["pickup_customer_name"] == "Ananya" and sent["pickup_pincode"] == "560038"
         assert sent["shipping_customer_name"] == "Scaleezy Boutique" and sent["shipping_pincode"] == "500001"
         assert "shipping_email" not in sent and sent["payment_method"] == "PREPAID"
-        assert sent["order_items"][0] == {"name": "Silk Saree - Maroon", "units": 1, "selling_price": 2499,
+        assert sent["order_items"][0] == {"name": "Silk Saree - Maroon", "units": 1, "selling_price": 1,
                                           "return_reason": "Size not as expected", "sku": "SILK-SAREE-MAROON"}
-        assert sent["sub_total"] == 2400 == body["sub_total"]
+        assert sent["sub_total"] == 0.5 == body["sub_total"]
 
         print("\n=== TEST 2: validation before calling Shiprocket ===")
         repo = use_fake()

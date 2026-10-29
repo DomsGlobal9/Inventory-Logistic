@@ -1,3 +1,4 @@
+import { MAX_ITEM_PRICE } from '../../config/env_config';
 import { h, formValues } from '../../core/dom';
 import { alertBox, button, field, iconButton, resultArea, withBusy } from '../../core/components';
 import { getPincodeDetails } from '../../pincode_app/api';
@@ -76,7 +77,7 @@ export function itemRow(onChange: () => void, item?: Partial<OrderItem>): HTMLEl
     field('Product', cell('name', { placeholder: 'Silk Saree - Maroon' })),
     field('SKU (optional)', cell('sku', { required: false, maxlength: 50, placeholder: 'Auto from name' })),
     field('Units', cell('units', { type: 'number', min: 1, step: 1, value: 1 })),
-    field('Price / unit (₹)', cell('selling_price', { type: 'number', min: 0, step: '0.01' })),
+    field(`Price / unit (max ₹${MAX_ITEM_PRICE})`, cell('selling_price', { type: 'number', min: 0, max: MAX_ITEM_PRICE, step: '0.01' })),
     remove,
   );
   remove.addEventListener('click', () => {
@@ -122,9 +123,9 @@ function valuesFromOrder(order: OrderDetail): Record<string, string> {
 
 // "Fill sample data" in the create form: a complete test order with 3 items and a fresh order number.
 const SAMPLE_ITEMS: Partial<OrderItem>[] = [
-  { name: 'Silk Saree - Maroon', units: 1, selling_price: 2499 },
-  { name: 'Cotton Kurti - Indigo', units: 2, selling_price: 899 },
-  { name: 'Embroidered Dupatta', units: 1, selling_price: 649 },
+  { name: 'Silk Saree - Maroon', units: 1, selling_price: 1 },
+  { name: 'Cotton Kurti - Indigo', units: 2, selling_price: 1 },
+  { name: 'Embroidered Dupatta', units: 1, selling_price: 1 },
 ];
 
 const sampleValues = (): Record<string, string> => ({

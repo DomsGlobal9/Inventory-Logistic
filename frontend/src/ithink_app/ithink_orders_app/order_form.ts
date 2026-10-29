@@ -23,8 +23,8 @@ const SAMPLE: Record<string, string> = {
   weight: '0.8', length: '30', width: '25', height: '5', hsn_code: '5007',
 };
 const SAMPLE_ITEMS = [
-  { name: 'Silk Saree - Maroon', units: 1, selling_price: 2499 },
-  { name: 'Cotton Kurti - Indigo', units: 2, selling_price: 899 },
+  { name: 'Silk Saree - Maroon', units: 1, selling_price: 1 },
+  { name: 'Cotton Kurti - Indigo', units: 2, selling_price: 1 },
 ];
 
 function customerFields(): HTMLElement {

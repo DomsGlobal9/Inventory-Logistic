@@ -25,11 +25,11 @@ ORDER = {
         "email": "ananya@example.com", "phone": "9876543210",
     },
     "items": [
-        {"name": "Silk Saree - Maroon", "sku": "SAR-MAR-001", "units": 2, "selling_price": 2499},
-        {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 799, "tax": 5},
+        {"name": "Silk Saree - Maroon", "sku": "SAR-MAR-001", "units": 2, "selling_price": 1},
+        {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 0.5, "tax": 5},
     ],
     "payment_method": "Prepaid",
-    "total_discount": 297,
+    "total_discount": 0.25,
     "length": 30, "breadth": 25, "height": 5, "weight": 0.8,
     "reseller_name": "Jyoti Atelier",
 }
@@ -120,10 +120,10 @@ async def run_offline_tests(client: httpx.AsyncClient):
         print(f"Status: {r.status_code}, order_id: {body['order_id']}, sub_total: {body['sub_total']}")
         assert r.status_code == 201 and body["order_id"] == 16161616 and body["shipment_id"] == 15151515
         assert sent["order_id"] == "SCZ-TEST-1" and sent["order_date"] == "2026-10-28 10:30"
-        assert sent["sub_total"] == 2 * 2499 + 799 - 297 == body["sub_total"]
+        assert sent["sub_total"] == 2 * 1 + 0.5 - 0.25 == body["sub_total"]
         assert sent["shipping_is_billing"] is True and "shipping_address" not in sent
         assert sent["billing_customer_name"] == "Ananya" and sent["billing_pincode"] == "560038"
-        assert sent["order_items"][1] == {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 799, "tax": 5}
+        assert sent["order_items"][1] == {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 0.5, "tax": 5}
         assert sent["reseller_name"] == "Jyoti Atelier" and "invoice_number" not in sent
 
         print("\n=== TEST 2: separate shipping address + explicit sub_total ===")
@@ -211,17 +211,22 @@ async def run_offline_tests(client: httpx.AsyncClient):
         print("\n=== TEST 9: SKU auto-generated from the name when empty ===")
         repo = use_fake()
         items = [
-            {"name": "Silk Saree - Maroon", "units": 1, "selling_price": 2499},
-            {"name": "Silk Saree - Maroon", "sku": "", "units": 1, "selling_price": 2499},
-            {"name": "Café Kurti (Size M)", "sku": "  ", "units": 1, "selling_price": 999},
-            {"name": "साड़ी", "units": 1, "selling_price": 1500},
-            {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 799},
+            {"name": "Silk Saree - Maroon", "units": 1, "selling_price": 1},
+            {"name": "Silk Saree - Maroon", "sku": "", "units": 1, "selling_price": 1},
+            {"name": "Café Kurti (Size M)", "sku": "  ", "units": 1, "selling_price": 1},
+            {"name": "साड़ी", "units": 1, "selling_price": 1},
+            {"name": "Blouse", "sku": "BLS-001", "units": 1, "selling_price": 1},
         ]
         r = await client.post(URL, json={**ORDER, "items": items})
         skus = [i["sku"] for i in repo.calls[0][1][0]["order_items"]]
         print(f"Status: {r.status_code}, SKUs sent: {skus}")
         assert r.status_code == 201
         assert skus == ["SILK-SAREE-MAROON", "SILK-SAREE-MAROON-2", "CAFE-KURTI-SIZE-M", "ITEM-4", "BLS-001"]
+
+        print("\n=== TEST 9b: item price above the Rs 1 limit -> 422, nothing sent ===")
+        repo = use_fake()
+        r = await client.post(URL, json={**ORDER, "items": [{"name": "Saree", "units": 1, "selling_price": 1.01}]})
+        assert r.status_code == 422 and repo.calls == [] and "less than or equal to 1" in r.text
 
         print("\n=== TEST 10: same delivery address for several orders ===")
         address = {"customer_name": "Ananya Rao", "phone": "9876543210", "address": "Flat 7, MG Road",

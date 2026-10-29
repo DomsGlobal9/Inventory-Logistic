@@ -24,10 +24,10 @@ BODY = {
     "pickup": {"postcode": "500001", "shiprocket_location": "Primary", "ithink_warehouse_id": 94},
     "customer": {"name": "Ananya Rao", "phone": "9876543210", "email": "ananya.rao@gmail.com", "address": "Flat 402, Lake View Apartments",
                  "city": "Bengaluru", "state": "Karnataka", "pincode": "560038"},
-    "items": [{"name": "Silk Saree - Maroon", "quantity": 2, "price": 1000, "hsn_code": "5007"}],
+    "items": [{"name": "Silk Saree - Maroon", "quantity": 2, "price": 1, "hsn_code": "5007"}],
     "payment": "cod",
     "weight": 0.5, "length": 30, "breadth": 25, "height": 5,
-    "shipping_charges": 100, "discount": 50,
+    "shipping_charges": 10, "discount": 1,
 }
 
 
@@ -116,7 +116,7 @@ async def run_tests():
             assert r.status_code == 200 and body["booked"] is True and body["tracking_url"].endswith("1369010531020")
             req = it_orders.requests[0]
             assert req.courier == "delhivery" and req.service_type == "surface" and req.pickup_address_id == 94
-            assert req.total_amount == 2050 and req.payment_mode == "cod" and req.width == 25 and req.products[0].hsn_code == "5007"
+            assert req.total_amount == 11 and req.payment_mode == "cod" and req.width == 25 and req.products[0].hsn_code == "5007"
 
             print("\n=== TEST 5: iThink error -> 400 with iThink's message ===")
             use(it_orders=FakeIThinkOrders(IThinkAPIError(400, "Pincode not serviceable")))
@@ -132,9 +132,11 @@ async def run_tests():
             no_loc = {**BODY, "pickup": {"postcode": "500001", "ithink_warehouse_id": 94}}
             r = await client.post(URL, json=no_loc)
             assert r.status_code == 422 and "shiprocket_location" in r.text
-            no_hsn = {**BODY, "items": [{"name": "Saree", "quantity": 1, "price": 100}]}
+            no_hsn = {**BODY, "items": [{"name": "Saree", "quantity": 1, "price": 1}]}
             r = await client.post(URL, json=no_hsn)
             assert r.status_code == 422
+            r = await client.post(URL, json={**BODY, "items": [{"name": "Saree", "quantity": 1, "price": 2, "hsn_code": "5007"}]})
+            assert r.status_code == 422  # ₹1 item price limit
             r = await client.post(URL, json={**BODY, "provider": "delhivery"})
             assert r.status_code == 400 and "Unknown provider" in r.json()["detail"]
             assert sr_orders.requests == [] and it_orders.requests == []

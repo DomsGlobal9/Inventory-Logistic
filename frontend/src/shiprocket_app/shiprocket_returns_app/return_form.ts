@@ -86,7 +86,7 @@ export function renderReturnForm(pickups: PickupLocation[], onSaved: (message: s
       if (control) control.value = value;
     }
     items.replaceChildren();
-    addItem({ name: 'Silk Saree - Maroon', units: 1, selling_price: 2499 });
+    addItem({ name: 'Silk Saree - Maroon', units: 1, selling_price: 1 });
     result.show(null);
   });
 

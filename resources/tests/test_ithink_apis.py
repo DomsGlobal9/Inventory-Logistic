@@ -60,10 +60,10 @@ RESPONSES = {
 }
 
 ORDER_BODY = {
-    "order_number": "SCZ-1001", "order_date": "2026-10-29", "total_amount": 2499,
+    "order_number": "SCZ-1001", "order_date": "2026-10-29", "total_amount": 1,
     "customer": {"name": "Ananya Rao", "address": "Flat 402, Lake View Apartments", "pincode": "560038", "city": "Bengaluru",
                  "state": "Karnataka", "phone": "9876543210", "email": "ananya@example.com"},
-    "products": [{"name": "Silk Saree - Maroon", "sku": "SS-1", "quantity": 1, "price": 2499, "hsn_code": "5007"}],
+    "products": [{"name": "Silk Saree - Maroon", "sku": "SS-1", "quantity": 1, "price": 1, "hsn_code": "5007"}],
     "length": 30, "width": 25, "height": 5, "weight": 0.5, "payment_mode": "cod",
 }
 
@@ -150,7 +150,7 @@ async def run_offline_tests(client: httpx.AsyncClient):
         sent = fake.last(E.ORDER_ADD)
         shipment = sent["shipments"][0]
         assert sent["pickup_address_id"] == "94" and shipment["return_address_id"] == "94" and sent["logistics"] == "delhivery"
-        assert shipment["order_date"] == "29-10-2026" and shipment["payment_mode"] == "COD" and shipment["cod_amount"] == "2499"
+        assert shipment["order_date"] == "29-10-2026" and shipment["payment_mode"] == "COD" and shipment["cod_amount"] == "1"
         assert shipment["is_billing_same_as_shipping"] == "yes" and shipment["billing_pin"] == "560038" and shipment["pin"] == "560038"
         r = await client.post(f"{API}/orders", json={**ORDER_BODY, "pickup_address_id": 94, "order_type": "reverse"})
         assert r.status_code == 422  # reverse must be prepaid
@@ -165,6 +165,9 @@ async def run_offline_tests(client: httpx.AsyncClient):
         no_hsn = {**ORDER_BODY, "products": [{k: v for k, v in ORDER_BODY["products"][0].items() if k != "hsn_code"}]}
         r = await client.post(f"{API}/orders/sync", json=no_hsn)
         assert r.status_code == 422 and len(fake.calls) == calls
+        too_dear = {**ORDER_BODY, "products": [{**ORDER_BODY["products"][0], "price": 2}]}
+        r = await client.post(f"{API}/orders/sync", json=too_dear)
+        assert r.status_code == 422 and len(fake.calls) == calls  # ₹1 item price limit
 
         booked = RESPONSES[E.ORDER_ADD]
         RESPONSES[E.ORDER_ADD] = {"status": "success", "data": {"1": {"status": "Error", "remark": "Pincode not serviceable"}}}

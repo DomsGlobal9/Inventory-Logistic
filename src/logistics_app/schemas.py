@@ -1,6 +1,7 @@
 from datetime import date
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field, model_validator
+from src.config.order_config import MAX_ITEM_PRICE
 
 
 class QuoteQuery(BaseModel):
@@ -72,7 +73,7 @@ class ShipmentItem(BaseModel):
     name: str = Field(..., min_length=1, examples=["Silk Saree - Maroon"])
     sku: Optional[str] = Field(None, max_length=50)
     quantity: int = Field(..., ge=1, examples=[1])
-    price: float = Field(..., ge=0, description="Per unit (₹)", examples=[2499])
+    price: float = Field(..., ge=0, le=MAX_ITEM_PRICE, description=f"Per unit (₹), at most ₹{MAX_ITEM_PRICE:g}", examples=[1])
     hsn_code: str = Field(..., min_length=2, max_length=10, description="Needed by iThink", examples=["5007"])
 
 
