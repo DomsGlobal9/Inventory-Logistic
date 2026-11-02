@@ -11,3 +11,12 @@ class ShiprocketCourierRepository:
 
     async def assign_awb(self, payload: Dict[str, Any]) -> Any:
         return await self.auth_service.request("POST", ShiprocketEndpoints.ASSIGN_AWB, json=payload)
+
+    async def generate_pickup(self, payload: Dict[str, Any]) -> Any:
+        return await self.auth_service.request("POST", ShiprocketEndpoints.GENERATE_PICKUP, json=payload)
+
+    async def generate_label(self, payload: Dict[str, Any]) -> Any:
+        return await self.auth_service.request("POST", ShiprocketEndpoints.GENERATE_LABEL, json=payload)
+
+    async def track_awb(self, awb: str) -> Any:
+        return await self.auth_service.request("GET", ShiprocketEndpoints.TRACK_AWB.format(awb=awb))

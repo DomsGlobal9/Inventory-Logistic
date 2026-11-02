@@ -19,6 +19,9 @@ import { renderIThinkWarehousePage } from './ithink_app/ithink_warehouse_app/pag
 import { renderIThinkRatesPage } from './ithink_app/ithink_rates_app/page';
 import { renderIThinkRemittancePage } from './ithink_app/ithink_remittance_app/page';
 import { renderIThinkStorePage } from './ithink_app/ithink_store_app/page';
+import { renderParcelsPage } from './inventory_app/parcels_page';
+import { renderStoresPage } from './inventory_app/stores_page';
+import { renderShopsPage } from './inventory_app/shops_page';
 
 interface Route {
   path: string;
@@ -33,6 +36,9 @@ const routes: Route[] = [
   { group: 'Logistics', path: 'logistics/ship', label: 'Ship an order', icon: 'truck', render: renderShipPage },
   { group: 'Logistics', path: 'logistics/quotes', label: 'Compare rates', icon: 'scale', render: renderQuotesPage },
   { group: 'Logistics', path: 'pincode', label: 'Pincode lookup', icon: 'mapPin', render: renderPincodePage },
+  { group: 'Inventory', path: 'inventory/parcels', label: 'Parcels', icon: 'package', render: renderParcelsPage },
+  { group: 'Inventory', path: 'inventory/stores', label: 'Store mapping', icon: 'warehouse', render: renderStoresPage },
+  { group: 'Inventory', path: 'inventory/shops', label: 'Shops & products', icon: 'store', render: renderShopsPage },
   { group: 'Shiprocket', path: 'shiprocket/auth', label: 'Session', icon: 'key', render: renderAuthPage },
   { group: 'Shiprocket', path: 'shiprocket/pickup-locations', label: 'Pickup locations', icon: 'warehouse', render: renderPickupPage },
   { group: 'Shiprocket', path: 'shiprocket/serviceability', label: 'Serviceability', icon: 'truck', render: renderServiceabilityPage },

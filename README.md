@@ -70,7 +70,8 @@ Scaleezy-Logistic/
 │   │   ├── ithink_ndr_app/        # Failed delivery: reattempt or RTO
 │   │   ├── ithink_remittance_app/ # COD remittance summary + shipments
 │   │   └── ithink_store_app/      # Connected stores and their orders
-│   └── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
+│   ├── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
+│   └── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -96,6 +97,48 @@ The frontend's **Ship an order** page runs this flow: fill the order → *Check 
 python resources/tests/test_logistics_quotes.py    # --live also asks both partners
 python resources/tests/test_logistics_booking.py   # offline only: nothing is booked
 ```
+
+### ScaleEzy Inventory
+
+Built to Inventory's note of 28 Oct 2026, and only that. Inventory packs and weighs every parcel for shops that use
+Logistics and sends it to us as a signed `parcel.ready` event (section 3). We book the courier straight away, then send
+Inventory `BOOKED` with the label and every status change, plus the cash collected (section 4).
+
+| Method | Endpoint | Description | Note |
+|---|---|---|---|
+| POST | `/api/v1/inventory/events` | **Inventory calls this.** Signed batch (`x-inventory-timestamp`, `x-inventory-signature` = HMAC-SHA256 of `timestamp.body`). Each event stored once by `id`, answered 2xx, then the courier is booked | 3 |
+| PUT / DELETE | `/api/v1/inventory/shops/{client_id}` | Switch Logistics on / off for a shop **in Inventory** | 1, 6 |
+| GET | `/api/v1/inventory/shops` | The shops we know (for the screens) | |
+| PUT | `/api/v1/inventory/shops/{client_id}/pickups/{location_id}` | Link a shop's store (Inventory's `pickup.location_id`) to its Shiprocket pickup location and/or iThink warehouse, once per store | 5.3 |
+| GET | `/api/v1/inventory/shops/{client_id}/products/{sku}` · `/products?skus=` · `/products/search?q=` | Products from Inventory | 2 |
+| GET | `/api/v1/inventory/shops/{client_id}/products` (no `skus`) | Every active product of the shop, `limit` (≤ 100) a page; `next_cursor` → `cursor` for the next page; `updated_since` for only what changed | 2.2a |
+| GET | `/api/v1/inventory/parcels` · `/parcels/{parcel_id}` | Parcels: `BOOKED`, or `NEEDS_ATTENTION` with the `problem` to fix | |
+| POST | `/api/v1/inventory/parcels/{parcel_id}/book-again` | ⚠️ Charged. Only for a parcel that needed attention, once its problem is fixed | 3 |
+| POST | `/api/v1/inventory/parcels/{parcel_id}/cash` | Cash on delivery has reached us: sends `cod_collected` | 4 |
+
+How it runs:
+- **Booking:** right after a parcel is stored, with the cheapest courier from the partners its store is linked to
+  (only COD couriers for cash on delivery). A parcel that cannot be booked shows why (store not linked, no PIN code,
+  no email or HSN from Inventory, ...); fix it, then *book again*.
+- **Updates to Inventory** are kept until accepted: sent in order per parcel, retried with growing gaps up to 12 times;
+  a refusal (400 / 404) is not retried and shows as `failed_updates` on the parcel.
+- **Statuses:** Shiprocket / iThink are asked every 30 min and their wording becomes Inventory's statuses
+  (`src/inventory_app/partners.py`).
+- **Storage:** `DATABASE_URL` (Postgres). Tables are created at startup. Empty = a local SQLite file (development only).
+- Run one server process: the background loop runs in each process.
+
+`.env`: see `.env.example` (`INVENTORY_*`, `DATABASE_URL`). Create the key pair with
+`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out inventory_private.pem`, put the private key in
+`INVENTORY_JWT_PRIVATE_KEY` (one line, with `\n` where the line breaks are) and send the public key
+(`openssl rsa -in inventory_private.pem -pubout`) with the issuer and key id to Inventory.
+
+```bash
+python resources/tests/test_inventory_integration.py   # offline: fake Inventory, fake partners, in-memory database
+```
+
+Frontend, **Inventory** group: *Parcels* (state, problem, courier, label; *Book again*; cash received),
+*Store mapping* (store → Shiprocket pickup location / iThink warehouse, picked from your real lists) and
+*Shops & products* (switch a shop on / off; all products of a shop, by SKU, search).
 
 ### Shiprocket
 

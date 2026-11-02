@@ -265,7 +265,8 @@ function renderCourierChoice(order: Omit<BookShipmentRequest, 'provider' | 'cour
     const selection = h('span', { class: 'muted' }, 'Pick a courier');
     const bookButton = button('Book courier', { icon: 'truck', disabled: true });
     const pick = (q: Quote) => {
-      const radio = h('input', { type: 'radio', name: 'courier', 'aria-label': `Choose ${q.courier_name}`, disabled: !bookable(q) });
+      // The choice is kept when switching between the Cheapest / Fastest tabs.
+      const radio = h('input', { type: 'radio', name: 'courier', 'aria-label': `Choose ${q.courier_name}`, disabled: !bookable(q), checked: !!chosen && same(chosen, q) });
       radio.addEventListener('change', () => {
         chosen = q;
         selection.replaceChildren('Selected: ', h('strong', {}, `${partner(q.provider)} · ${q.courier_name} · ${rupees(q.rate)}`));
@@ -302,9 +303,12 @@ function renderCourierChoice(order: Omit<BookShipmentRequest, 'provider' | 'cour
       });
     });
 
-    body.show(
-      summary,
-      issueBox,
+    // Two orders of the same couriers: cheapest first (as returned) or fastest first (days, then price).
+    const byPrice = data.quotes;
+    const bySpeed = [...data.quotes].sort(
+      (a, b) => (a.estimated_delivery_days ?? Infinity) - (b.estimated_delivery_days ?? Infinity) || (a.rate ?? Infinity) - (b.rate ?? Infinity),
+    );
+    const courierTable = (rows: Quote[]) =>
       table<Quote>(
         [
           { label: '', value: pick },
@@ -315,8 +319,27 @@ function renderCourierChoice(order: Omit<BookShipmentRequest, 'provider' | 'cour
           { label: 'Delivery', value: (q) => `${dash(q.estimated_delivery_days)} day(s)${q.etd ? ` · ${q.etd}` : ''}` },
           { label: 'Mode', value: (q) => dash(q.mode) },
         ],
-        data.quotes,
-      ),
+        rows,
+      );
+    const list = h('div', {});
+    const sortTabs = [
+      { label: `Cheapest first${data.cheapest ? ` · ${rupees(data.cheapest.rate)}` : ''}`, rows: byPrice },
+      { label: `Fastest first${data.fastest ? ` · ${dash(data.fastest.estimated_delivery_days)} day(s)` : ''}`, rows: bySpeed },
+    ].map((t) => {
+      const tab = h('button', { type: 'button', class: 'tab-link', role: 'tab' }, t.label);
+      tab.addEventListener('click', () => showTab(t.rows, tab));
+      return tab;
+    });
+    const showTab = (rows: Quote[], active: HTMLButtonElement) => {
+      sortTabs.forEach((b) => b.setAttribute('aria-selected', String(b === active)));
+      list.replaceChildren(courierTable(rows));
+    };
+    showTab(byPrice, sortTabs[0]);
+
+    body.show(
+      summary,
+      issueBox,
+      h('div', { class: 'tabs-block' }, h('div', { class: 'tab-list', role: 'tablist', 'aria-label': 'Sort couriers' }, ...sortTabs), list),
       result.el,
       h('div', { class: 'actions form-actions sticky-actions' }, selection, button('Edit order', { variant: 'secondary', onClick: close }), bookButton),
     );

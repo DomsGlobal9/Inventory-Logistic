@@ -24,6 +24,9 @@ class ShiprocketEndpoints:
     # Courier serviceability & rates
     COURIER_SERVICEABILITY = "/courier/serviceability/"
     ASSIGN_AWB = "/courier/assign/awb"  # books the courier: charged to the Shiprocket wallet
+    GENERATE_PICKUP = "/courier/generate/pickup"  # asks the courier to collect booked shipments (free)
+    GENERATE_LABEL = "/courier/generate/label"  # label PDF for booked shipments (free)
+    TRACK_AWB = "/courier/track/awb/{awb}"
 
     # Orders
     CREATE_CUSTOM_ORDER = "/orders/create/adhoc"

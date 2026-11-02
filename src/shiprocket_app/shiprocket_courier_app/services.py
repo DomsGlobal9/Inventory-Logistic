@@ -34,4 +34,46 @@ class ShiprocketCourierService:
         }
 
 
+    async def generate_pickup(self, shipment_id: int) -> Dict[str, Any]:
+        """Ask the courier to collect a booked shipment. Free; Shiprocket answers with the pickup date."""
+        payload = await self.repository.generate_pickup({"shipment_id": [shipment_id]})
+        if not isinstance(payload, dict):
+            raise ShiprocketUnavailableError("Unexpected pickup response from Shiprocket")
+        response = payload.get("response") if isinstance(payload.get("response"), dict) else {}
+        scheduled = to_int(payload.get("pickup_status")) == 1
+        return {
+            "scheduled": scheduled,
+            "pickup_scheduled_date": to_str(response.get("pickup_scheduled_date")),
+            "message": to_str(response.get("data")) or to_str(payload.get("message")) or "",
+        }
+
+    async def generate_label(self, shipment_id: int) -> Dict[str, Any]:
+        """The label PDF of a booked shipment (Shiprocket keeps it at a public link)."""
+        payload = await self.repository.generate_label({"shipment_id": [shipment_id]})
+        if not isinstance(payload, dict):
+            raise ShiprocketUnavailableError("Unexpected label response from Shiprocket")
+        url = to_str(payload.get("label_url"))
+        return {"created": bool(url) and to_int(payload.get("label_created")) == 1, "label_url": url,
+                "message": to_str(payload.get("response")) or to_str(payload.get("message")) or ""}
+
+    async def track_awb(self, awb: str) -> Dict[str, Any]:
+        """Where a shipment is: Shiprocket's current status text and its latest scans."""
+        payload = await self.repository.track_awb(awb)
+        data = payload.get("tracking_data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            raise ShiprocketUnavailableError("Unexpected tracking response from Shiprocket")
+        tracks = data.get("shipment_track") if isinstance(data.get("shipment_track"), list) else []
+        track = tracks[0] if tracks and isinstance(tracks[0], dict) else {}
+        activities = data.get("shipment_track_activities") if isinstance(data.get("shipment_track_activities"), list) else []
+        latest = activities[0] if activities and isinstance(activities[0], dict) else {}
+        return {
+            "awb": awb,
+            "current_status": to_str(track.get("current_status")) or to_str(latest.get("sr-status-label")),
+            "status_time": to_str(latest.get("date")) or to_str(track.get("delivered_date")) or to_str(track.get("updated_time_stamp")),
+            "delivered_date": to_str(track.get("delivered_date")),
+            "activity": to_str(latest.get("activity")),
+            "error": to_str(data.get("error")),
+        }
+
+
 shiprocket_courier_service = ShiprocketCourierService()
