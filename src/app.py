@@ -2,6 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
+from src.config.security_config import API_KEY_HEADER, PROTECTED_PREFIX, SIGNED_PATHS, security_config
+from src.core.access_guard import AccessGuard
 from src.main_router import main_router
 from src.shiprocket_app.shiprocket_client import shiprocket_http
 from src.ithink_app.ithink_client import ithink_http
@@ -44,15 +47,21 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # The guard (API key + rate limits) sits inside CORS, so its 401 / 429 answers still carry
+    # CORS headers and the admin screen can read them. Server-to-server callers (the CRM) are
+    # not affected by CORS at all; only the listed browser origins may call from a page.
+    app.add_middleware(AccessGuard)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=security_config.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", API_KEY_HEADER],
+        expose_headers=["Retry-After"],
     )
 
     app.include_router(main_router)
+    _document_api_key(app)
 
     @app.get("/")
     async def root():
@@ -64,3 +73,25 @@ def create_app() -> FastAPI:
         }
 
     return app
+
+
+def _document_api_key(app: FastAPI) -> None:
+    """Show the key in the OpenAPI schema, so /docs has an Authorize button that sends it."""
+
+    def schema():
+        if app.openapi_schema:
+            return app.openapi_schema
+        spec = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+        spec.setdefault("components", {}).setdefault("securitySchemes", {})["ApiKey"] = {
+            "type": "apiKey", "in": "header", "name": API_KEY_HEADER,
+            "description": "One of the keys in LOGISTICS_API_KEYS.",
+        }
+        for path, operations in spec.get("paths", {}).items():
+            if not path.startswith(PROTECTED_PREFIX) or path.rstrip("/") in SIGNED_PATHS:
+                continue
+            for operation in operations.values():
+                operation["security"] = [{"ApiKey": []}]
+        app.openapi_schema = spec
+        return spec
+
+    app.openapi = schema

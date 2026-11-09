@@ -1,0 +1,74 @@
+"""Who may call the API, and how often (enforced by src/core/access_guard.py)."""
+import logging
+import os
+import re
+from dataclasses import dataclass, field
+from typing import List, Pattern, Tuple
+from src.config.env_config import settings
+
+logger = logging.getLogger(__name__)
+
+API_KEY_HEADER = "X-API-Key"
+# A key is a shared secret: long and random (python -c "import secrets; print(secrets.token_urlsafe(48))").
+MIN_API_KEY_LENGTH = 32
+RATE_WINDOW_SECONDS = 60.0
+
+# Everything under this prefix needs a key, except SIGNED_PATHS.
+PROTECTED_PREFIX = "/api/v1/"
+# Inventory's parcel events carry their own HMAC signature (src/inventory_app/signature.py)
+# and Inventory cannot send our key, so these are checked there instead; they are still rate limited.
+SIGNED_PATHS = {"/api/v1/inventory/events"}
+
+# Calls that spend money from a partner wallet: their own, much lower limit per key.
+CHARGED_ENDPOINTS: List[Tuple[str, Pattern[str]]] = [
+    ("POST", re.compile(r"^/api/v1/logistics/shipments/?$")),
+    ("POST", re.compile(r"^/api/v1/shiprocket/courier/assign-awb/?$")),
+    ("POST", re.compile(r"^/api/v1/ithink/orders/?$")),
+    ("POST", re.compile(r"^/api/v1/inventory/parcels/[^/]+/book-again/?$")),
+]
+
+
+def _split(raw: str) -> List[str]:
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def _usable_keys(raw: str) -> List[str]:
+    keys = []
+    for key in _split(raw):
+        if len(key) < MIN_API_KEY_LENGTH:
+            # Never log the key itself.
+            logger.error("Ignoring an API key in LOGISTICS_API_KEYS: shorter than %d characters", MIN_API_KEY_LENGTH)
+            continue
+        keys.append(key)
+    return keys
+
+
+@dataclass
+class SecurityConfig:
+    api_keys: List[str] = field(default_factory=list)
+    production: bool = False
+    cors_origins: List[str] = field(default_factory=list)
+    rate_per_minute: int = 120
+    booking_per_minute: int = 10
+    events_per_minute: int = 300
+    auth_failures_per_minute: int = 20
+
+    @property
+    def keys_required(self) -> bool:
+        """Keys are checked when any are set, and always in production."""
+        return bool(self.api_keys) or self.production
+
+
+def load() -> SecurityConfig:
+    return SecurityConfig(
+        api_keys=_usable_keys(settings.LOGISTICS_API_KEYS.get_secret_value()),
+        production=settings.ENVIRONMENT.strip().lower() == "production" or bool(os.environ.get("RENDER")),
+        cors_origins=_split(settings.CORS_ORIGINS),
+        rate_per_minute=settings.RATE_LIMIT_PER_MINUTE,
+        booking_per_minute=settings.BOOKING_RATE_LIMIT_PER_MINUTE,
+        events_per_minute=settings.EVENTS_RATE_LIMIT_PER_MINUTE,
+        auth_failures_per_minute=settings.AUTH_FAILURE_LIMIT_PER_MINUTE,
+    )
+
+
+security_config = load()

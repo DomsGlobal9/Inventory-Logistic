@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../config/env_config';
+import { API_BASE_URL, API_KEY } from '../config/env_config';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -45,9 +45,12 @@ function errorMessage(detail: unknown, status: number): string {
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, query?: Query, body?: unknown): Promise<T> {
   let response: Response;
   try {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (API_KEY) headers['X-API-Key'] = API_KEY;
     response = await fetch(buildUrl(path, query), {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

@@ -45,6 +45,20 @@ class Settings(BaseSettings):
     # empty = a local SQLite file under resources/ (development only).
     DATABASE_URL: str = ""
 
+    # API access (src/core/access_guard.py, src/config/security_config.py).
+    # Keys callers send in X-API-Key, comma-separated so a key can be rotated without
+    # downtime. Each at least 32 characters. Empty = no check, which is refused in
+    # production (ENVIRONMENT=production, or running on Render).
+    LOGISTICS_API_KEYS: SecretStr = SecretStr("")
+    ENVIRONMENT: str = ""
+    # Browser origins allowed to call the API (the admin screen). Comma-separated.
+    CORS_ORIGINS: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5175,http://localhost:5175"
+    # Requests per minute. Charged calls (booking) have their own, much lower limit.
+    RATE_LIMIT_PER_MINUTE: int = 120
+    BOOKING_RATE_LIMIT_PER_MINUTE: int = 10
+    EVENTS_RATE_LIMIT_PER_MINUTE: int = 300
+    AUTH_FAILURE_LIMIT_PER_MINUTE: int = 20
+
     model_config = SettingsConfigDict(
         env_file=_find_env_file(),
         env_file_encoding="utf-8",

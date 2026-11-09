@@ -1,0 +1,153 @@
+"""API key check and rate limits for every /api/v1 request.
+
+- A key is required (X-API-Key, or Authorization: Bearer <key>) whenever LOGISTICS_API_KEYS
+  is set, and always in production. Production with no key configured refuses every call
+  (503) rather than running open. Development with no key set is open and unlimited, as
+  before, so local work and the offline tests are unaffected.
+- Inventory's parcel events (SIGNED_PATHS) are signed with their own secret and checked by
+  the inventory app; they skip the key but are rate limited by caller address.
+- Limits per minute: every call per key; charged calls (booking) far lower per key; wrong
+  keys per address, so a key cannot be guessed by trying many.
+- The root health check and the API docs stay open; they hold nothing secret.
+
+Keys are compared in constant time and never logged: logs name a key by a short hash.
+"""
+import hashlib
+import hmac
+import ipaddress
+import logging
+import math
+from typing import Optional
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+from src.config.security_config import (
+    API_KEY_HEADER, CHARGED_ENDPOINTS, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
+    SecurityConfig, security_config,
+)
+from src.core.rate_limit import RateLimiter
+
+logger = logging.getLogger(__name__)
+
+
+def key_id(key: str) -> str:
+    """A name for a key that is safe to log and to count under."""
+    return "key:" + hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
+def _header(scope: Scope, name: str) -> str:
+    wanted = name.lower().encode()
+    for raw_name, raw_value in scope.get("headers") or []:
+        if raw_name.lower() == wanted:
+            return raw_value.decode("latin-1").strip()
+    return ""
+
+
+def client_ip(scope: Scope) -> str:
+    """The caller's address. Behind Render's proxy it is the last X-Forwarded-For entry
+    (the one the proxy added; earlier entries are whatever the caller sent)."""
+    forwarded = _header(scope, "x-forwarded-for")
+    if forwarded:
+        candidate = forwarded.split(",")[-1].strip()
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except ValueError:
+            pass
+    client = scope.get("client")
+    return client[0] if client else "unknown"
+
+
+def _presented_key(scope: Scope) -> str:
+    key = _header(scope, API_KEY_HEADER)
+    if key:
+        return key
+    auth = _header(scope, "authorization")
+    if auth[:7].lower() == "bearer ":
+        return auth[7:].strip()
+    return ""
+
+
+def _is_charged(method: str, path: str) -> bool:
+    return any(method == m and pattern.match(path) for m, pattern in CHARGED_ENDPOINTS)
+
+
+def _refuse(status: int, detail: str, retry_after: Optional[float] = None) -> JSONResponse:
+    headers = {}
+    if retry_after is not None:
+        headers["Retry-After"] = str(max(1, math.ceil(retry_after)))
+    if status == 401:
+        headers["WWW-Authenticate"] = f'ApiKey header="{API_KEY_HEADER}"'
+    return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
+
+class AccessGuard:
+    """Pure ASGI middleware, so streaming responses and background tasks pass through untouched."""
+
+    def __init__(self, app: ASGIApp, config: Optional[SecurityConfig] = None):
+        self.app = app
+        self.config = config or security_config
+        self.general = RateLimiter(self.config.rate_per_minute, RATE_WINDOW_SECONDS)
+        self.booking = RateLimiter(self.config.booking_per_minute, RATE_WINDOW_SECONDS)
+        self.events = RateLimiter(self.config.events_per_minute, RATE_WINDOW_SECONDS)
+        self.auth_failures = RateLimiter(self.config.auth_failures_per_minute, RATE_WINDOW_SECONDS)
+        if self.config.production and not self.config.api_keys:
+            logger.error("LOGISTICS_API_KEYS is not set (or every key is too short). In production every "
+                         "/api/v1 call is refused until it is set.")
+        elif not self.config.keys_required:
+            logger.warning("LOGISTICS_API_KEYS is not set: the API is open (development only).")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        refusal = self.check(scope["method"].upper(), scope["path"], scope)
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+    def check(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
+        """None to let the request through, or the response that refuses it."""
+        if not path.startswith(PROTECTED_PREFIX) or method == "OPTIONS":
+            return None  # health check, docs, CORS preflight
+
+        ip = client_ip(scope)
+        if path.rstrip("/") in SIGNED_PATHS:
+            wait = self.events.hit(f"ip:{ip}")
+            return self._too_many(wait, path, f"ip:{ip}") if wait else None
+
+        if self.config.keys_required:
+            if not self.config.api_keys:
+                return _refuse(503, "The API is not configured: LOGISTICS_API_KEYS is not set on the server.")
+            presented = _presented_key(scope)
+            if not presented or not self._known(presented):
+                wait = self.auth_failures.hit(f"ip:{ip}")
+                if wait:
+                    return self._too_many(wait, path, f"ip:{ip}")
+                logger.warning("Refused %s %s from %s: %s", method, path, ip,
+                               "no API key" if not presented else "unknown API key")
+                return _refuse(401, f"Missing or invalid API key. Send it in the {API_KEY_HEADER} header.")
+            caller = key_id(presented)
+        else:
+            return None  # development without keys: open and unlimited, exactly as before
+
+        wait = self.general.hit(caller)
+        if wait:
+            return self._too_many(wait, path, caller)
+        if _is_charged(method, path):
+            wait = self.booking.hit(caller)
+            if wait:
+                return self._too_many(wait, path, caller, booking=True)
+        return None
+
+    def _known(self, presented: str) -> bool:
+        # Check every key (no early exit), each in constant time.
+        matched = False
+        for key in self.config.api_keys:
+            matched |= hmac.compare_digest(presented.encode(), key.encode())
+        return matched
+
+    @staticmethod
+    def _too_many(wait: float, path: str, caller: str, booking: bool = False) -> JSONResponse:
+        logger.warning("Rate limit%s hit by %s on %s", " (booking)" if booking else "", caller, path)
+        what = "booking calls" if booking else "requests"
+        return _refuse(429, f"Too many {what}. Try again in {max(1, math.ceil(wait))} seconds.", retry_after=wait)

@@ -84,6 +84,37 @@ Scaleezy-Logistic/
 
 To add a new feature (e.g. `shipments`, `tracking`), create `src/<name>_app/` with `route.py`, `controller.py`, `services.py` (plus `repository.py` / `models.py` / `schemas.py` if it needs them) and include its router in `src/main_router.py`.
 
+### Security: API keys and rate limits
+
+Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authorization: Bearer <key>`).
+`src/core/access_guard.py` checks it before any route runs. Settings are in `.env` (see `.env.example`):
+
+| Setting | Meaning |
+|---|---|
+| `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
+| `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 120) |
+| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again` |
+| `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
+| `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
+| `CORS_ORIGINS` | Browser origins allowed to call the API (the admin screen) |
+
+- **Answers:** `401` no or wrong key · `429` over a limit, with `Retry-After` (seconds) · `503` production with no key configured
+  (the service refuses every call rather than running open).
+- **Open:** `GET /` (health) and `/docs`. `/docs` has an **Authorize** button for the key.
+  `POST /api/v1/inventory/events` needs no key: Inventory signs it with `INVENTORY_EVENTS_SECRET` instead. It is still rate limited.
+- **Development:** with `LOGISTICS_API_KEYS` empty and not in production, the API is open and unlimited, as before.
+- **Rotating a key:** set both keys (`old,new`), move callers to the new one, then remove the old one.
+- **Limits are kept in memory** and hold for one server process (run one; the Inventory worker needs that anyway).
+  With several processes or servers, each counts on its own: move the counters to Redis then.
+- **Admin screen:** put a key in `frontend/.env.local` as `VITE_API_KEY=...`. It is built into the page,
+  so run the admin screen on your own machine only.
+- Keys are never logged; logs name a key by a short hash.
+
+```bash
+python resources/tests/test_api_security.py   # offline: a stand-in app, no partner is called
+```
+
 ### Logistics (all partners)
 
 | Method | Endpoint | Description |
