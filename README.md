@@ -155,8 +155,27 @@ same steps; the old one keeps working until the new one is READY, then retires. 
 
 A background loop asks iThink every 15 minutes whether waiting warehouses are approved.
 
+**Shipments.** Quotes come from the boutique's own ready pickup, and only from partners that can collect there. Each
+option is an opaque `quote_id` (kept 30 minutes, table `boutique_quotes`): the boutique never learns the partner.
+Booking names only the `quote_id`; every booking is kept under its boutique (table `boutique_shipments`). Order numbers
+are unique, so one is never sent twice.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/boutiques/{id}/quotes` | Courier options (`delivery_postcode`, `weight`, sizes, `cod`, optional `pickup_id`); cheapest first |
+| POST | `/api/v1/boutiques/{id}/shipments` | ⚠️ Book a `quote_id` (charged; booking rate limit). Refusal → 400 + `FAILED`; no answer → 504 + `UNKNOWN` |
+| GET | `/api/v1/boutiques/{id}/shipments` · `/{sid}` | The boutique's shipments (`order_number` to find one) |
+| POST | `/api/v1/boutiques/{id}/shipments/{sid}/check` | Settle an `UNKNOWN` booking by asking the partner |
+| POST | `/api/v1/boutiques/{id}/shipments/{sid}/cancel` · `/pickup-request` | Cancel before collection / ask the courier again to collect |
+| GET | `/api/v1/boutiques/{id}/shipments/{sid}/label` | The label **PDF itself** (not a partner link) |
+| POST | `/api/v1/boutiques/{id}/shipments/refresh` | Ask the partners where moving parcels are (`ids`, or all); a parcel never moves back |
+| GET | `/api/v1/staff/shipments` | Every boutique's shipments, with the partner details (staff) |
+
+Messages a boutique sees never name a partner ("the courier partner" instead).
+
 ```bash
-python resources/tests/test_boutique_pickups.py   # offline: in-memory database, fake partners
+python resources/tests/test_boutique_pickups.py     # offline: in-memory database, fake partners
+python resources/tests/test_boutique_shipments.py   # offline: nothing is booked or charged
 ```
 
 ### ScaleEzy Inventory

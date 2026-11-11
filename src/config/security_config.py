@@ -25,6 +25,7 @@ CHARGED_ENDPOINTS: List[Tuple[str, Pattern[str]]] = [
     ("POST", re.compile(r"^/api/v1/shiprocket/courier/assign-awb/?$")),
     ("POST", re.compile(r"^/api/v1/ithink/orders/?$")),
     ("POST", re.compile(r"^/api/v1/inventory/parcels/[^/]+/book-again/?$")),
+    ("POST", re.compile(r"^/api/v1/boutiques/[^/]+/shipments/?$")),
 ]
 
 
