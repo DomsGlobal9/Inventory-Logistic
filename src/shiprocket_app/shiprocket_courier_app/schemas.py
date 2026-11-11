@@ -16,3 +16,19 @@ class AssignAwbResponse(BaseModel):
     courier_name: Optional[str] = None
     pickup_scheduled_date: Optional[str] = None
     message: str
+
+
+class ShipmentRef(BaseModel):
+    shipment_id: int = Field(..., ge=1, description="Shiprocket shipment ID of a booked shipment (has an AWB)", examples=[16090281])
+
+
+class PickupResponse(BaseModel):
+    scheduled: bool = Field(..., description="True when Shiprocket accepted the pickup request")
+    pickup_scheduled_date: Optional[str] = None
+    message: str
+
+
+class LabelResponse(BaseModel):
+    created: bool
+    label_url: Optional[str] = Field(None, description="Label PDF at Shiprocket")
+    message: str

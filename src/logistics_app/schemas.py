@@ -129,4 +129,10 @@ class BookShipmentResponse(BaseModel):
     shipment_id: Optional[str] = None
     tracking_url: Optional[str] = None
     pickup_scheduled_date: Optional[str] = None
+    label_url: Optional[str] = Field(None, description="Label PDF (https), fetched right after booking")
+    pickup_requested: Optional[bool] = Field(
+        None, description="Shiprocket: whether the courier was asked to collect the parcel (false = ask again with "
+        "POST /shiprocket/courier/pickup). Empty for iThink, whose booking includes the pickup")
+    follow_up_problem: Optional[str] = Field(
+        None, description="Booked, but the pickup request or the label failed; the booking itself stands")
     message: str

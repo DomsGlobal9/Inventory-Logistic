@@ -30,15 +30,21 @@ def describe_error(exc: Exception) -> str:
 # ---------- After booking: pickup and label ----------
 
 async def after_booking(provider: str, booking: Dict[str, Any], request_pickup: bool = True) -> Dict[str, Any]:
-    """Request the pickup (Shiprocket) and fetch the label. Never raises: a missing label is reported in `problem`."""
-    result: Dict[str, Any] = {"label_url": None, "problem": None}
+    """Request the pickup (Shiprocket) and fetch the label. Never raises: a missing label is reported in `problem`.
+
+    `pickup_requested` is True / False when a Shiprocket pickup was asked for, None otherwise
+    (iThink schedules the pickup with the booking itself)."""
+    result: Dict[str, Any] = {"label_url": None, "problem": None, "pickup_requested": None, "pickup_scheduled_date": None}
     try:
         if provider == "shiprocket" and booking.get("shipment_id"):
             shipment_id = int(booking["shipment_id"])
             if request_pickup:
                 try:
-                    await shiprocket_courier_service.generate_pickup(shipment_id)
+                    pickup = await shiprocket_courier_service.generate_pickup(shipment_id)
+                    result["pickup_requested"] = bool(pickup.get("scheduled"))
+                    result["pickup_scheduled_date"] = pickup.get("pickup_scheduled_date")
                 except Exception as exc:  # the parcel is booked either way; the pickup can be requested again
+                    result["pickup_requested"] = False
                     logger.warning("Shiprocket pickup request for shipment %s failed: %s", shipment_id, describe_error(exc))
             label = await shiprocket_courier_service.generate_label(shipment_id)
             result["label_url"] = label.get("label_url")

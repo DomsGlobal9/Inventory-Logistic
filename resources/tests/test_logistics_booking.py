@@ -66,29 +66,50 @@ class FakeIThinkOrders:
                 "tracking_url": "https://ithinklogistics.co.in/postship/tracking/1369010531020", "message": "Order booked. AWB 1369010531020"}
 
 
-def use(sr_orders=None, sr_courier=None, it_orders=None):
+class FakeFollowUp:
+    """Stands in for partners.after_booking (Shiprocket pickup request + label): nothing real is called."""
+
+    def __init__(self, answer=None, delay=0.0):
+        self.calls, self.delay = [], delay
+        self.answer = answer or {"label_url": "https://labels.example/label.pdf", "problem": None,
+                                 "pickup_requested": True, "pickup_scheduled_date": None}
+
+    async def __call__(self, provider, booking):
+        self.calls.append((provider, booking.get("shipment_id"), booking.get("awb")))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        return self.answer
+
+
+def use(sr_orders=None, sr_courier=None, it_orders=None, follow_up=None):
     sr_orders, sr_courier, it_orders = sr_orders or FakeShiprocketOrders(), sr_courier or FakeShiprocketCourier(), it_orders or FakeIThinkOrders()
     providers = {
         "shiprocket": ShiprocketProvider(service=object(), orders=sr_orders, courier=sr_courier),
         "ithink": IThinkProvider(http=object(), orders=it_orders),
     }
     logistics_controller.service = LogisticsService(providers)
+    logistics_controller.follow_up = follow_up or FakeFollowUp()
     return sr_orders, sr_courier, it_orders
 
 
 async def run_tests():
-    real = logistics_controller.service
+    real, real_follow_up = logistics_controller.service, logistics_controller.follow_up
     transport = httpx.ASGITransport(app=app)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             print("=== TEST 1: Shiprocket = create order, then assign AWB with the chosen courier ===")
-            sr_orders, sr_courier, it_orders = use()
+            follow_up = FakeFollowUp()
+            sr_orders, sr_courier, it_orders = use(follow_up=follow_up)
             r = await client.post(URL, json=BODY)
             body = r.json()
             print(f"Status: {r.status_code}, booked: {body['booked']}, awb: {body['awb']}")
             assert r.status_code == 200 and body["booked"] is True and body["awb"] == "141123221084922"
             assert body["provider_order_id"] == "16178831" and body["shipment_id"] == "16090281"
             assert sr_courier.calls == [(16090281, 10)] and it_orders.requests == []
+            # Then the pickup is requested and the label fetched, in the same answer.
+            assert follow_up.calls == [("shiprocket", "16090281", "141123221084922")]
+            assert body["label_url"] == "https://labels.example/label.pdf" and body["pickup_requested"] is True
+            assert body["follow_up_problem"] is None
             order = sr_orders.requests[0]
             assert order.pickup_location == "Primary" and order.payment_method == "COD"
             assert order.billing.first_name == "Ananya" and order.billing.last_name == "Rao"
@@ -141,8 +162,49 @@ async def run_tests():
             assert r.status_code == 400 and "Unknown provider" in r.json()["detail"]
             assert sr_orders.requests == [] and it_orders.requests == []
             print("OK: missing warehouse / location / HSN -> 422, unknown provider -> 400, nothing sent")
+
+            print("\n=== TEST 7: not booked -> no pickup request, no label ===")
+            follow_up = FakeFollowUp()
+            use(sr_courier=FakeShiprocketCourier(assigned=False), follow_up=follow_up)
+            r = await client.post(URL, json=BODY)
+            assert r.status_code == 200 and r.json()["booked"] is False and follow_up.calls == []
+            print("OK")
+
+            print("\n=== TEST 8: pickup refused -> booking stands, problem says to ask again ===")
+            use(follow_up=FakeFollowUp({"label_url": None, "problem": None, "pickup_requested": False,
+                                        "pickup_scheduled_date": None}))
+            r = await client.post(URL, json=BODY)
+            body = r.json()
+            assert r.status_code == 200 and body["booked"] is True and body["pickup_requested"] is False
+            assert "ask for it again" in body["follow_up_problem"]
+            print(f"OK: {body['follow_up_problem']}")
+
+            print("\n=== TEST 9: follow-up too slow -> booking still answered ===")
+            from src.logistics_app import controller as logistics_controller_module
+            saved = logistics_controller_module.AFTER_BOOKING_TIMEOUT_SECONDS
+            logistics_controller_module.AFTER_BOOKING_TIMEOUT_SECONDS = 0.05
+            try:
+                use(follow_up=FakeFollowUp(delay=1))
+                r = await client.post(URL, json=BODY)
+            finally:
+                logistics_controller_module.AFTER_BOOKING_TIMEOUT_SECONDS = saved
+            body = r.json()
+            assert r.status_code == 200 and body["booked"] is True and body["awb"] == "141123221084922"
+            assert body["pickup_requested"] is False and "took too long" in body["follow_up_problem"]
+            print(f"OK: {body['follow_up_problem']}")
+
+            print("\n=== TEST 10: iThink booking -> label fetched, no Shiprocket pickup ===")
+            follow_up = FakeFollowUp({"label_url": "https://ithink.example/label.pdf", "problem": None,
+                                      "pickup_requested": None, "pickup_scheduled_date": None})
+            use(follow_up=follow_up)
+            r = await client.post(URL, json={**BODY, "provider": "ithink", "courier_id": "delhivery:surface"})
+            body = r.json()
+            assert r.status_code == 200 and follow_up.calls[0][0] == "ithink"
+            assert body["label_url"] == "https://ithink.example/label.pdf" and body["pickup_requested"] is None
+            print("OK")
     finally:
         logistics_controller.service = real
+        logistics_controller.follow_up = real_follow_up
 
     print("\n>>> ALL TESTS PASSED SUCCESSFULLY! <<<")
 
