@@ -4,6 +4,7 @@ from src.shiprocket_app.shiprocket_router import shiprocket_router
 from src.ithink_app.ithink_router import ithink_router
 from src.logistics_app.route import router as logistics_router
 from src.inventory_app.route import router as inventory_router
+from src.boutique_app.route import router as boutique_router
 
 # Main router: common connection point for every feature router, mounted under /api/v1.
 # To add a feature (e.g. shipments, orders, tracking), create src/<name>_app/
@@ -15,3 +16,4 @@ main_router.include_router(shiprocket_router)
 main_router.include_router(ithink_router)
 main_router.include_router(logistics_router)
 main_router.include_router(inventory_router)
+main_router.include_router(boutique_router)

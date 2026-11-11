@@ -12,17 +12,20 @@ from src.pincode_app.services import postal_code_service
 from src.core.db import close_engine, create_tables
 from src.inventory_app.inventory_client import inventory_http
 from src.inventory_app.worker import inventory_worker
+from src.boutique_app.worker import pickup_worker
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # The Inventory integration needs its tables. If the database is unreachable the rest of the
-    # API still starts; only /api/v1/inventory/... fails until it is fixed.
+    # The Inventory integration and boutiques' pickups need their tables. If the database is
+    # unreachable the rest of the API still starts; only /inventory/... and /boutiques/...,
+    # /staff/... fail until it is fixed.
     try:
         await create_tables()
         inventory_worker.start()
+        pickup_worker.start()
     except Exception as exc:
         # A wrong DATABASE_URL is a setup mistake, not a crash: say what to fix in one line.
         logger.error(
@@ -31,6 +34,7 @@ async def lifespan(app: FastAPI):
             exc.__class__.__name__, exc)
         logger.debug("Database connection error", exc_info=True)
     yield
+    await pickup_worker.stop()
     await inventory_worker.stop()
     await inventory_http.close()
     await close_engine()

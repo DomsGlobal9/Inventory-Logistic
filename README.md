@@ -71,7 +71,8 @@ Scaleezy-Logistic/
 │   │   ├── ithink_remittance_app/ # COD remittance summary + shipments
 │   │   └── ithink_store_app/      # Connected stores and their orders
 │   ├── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
-│   └── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
+│   ├── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
+│   └── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -120,13 +121,42 @@ python resources/tests/test_api_security.py   # offline: a stand-in app, no part
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/api/v1/logistics/quotes` | Ask Shiprocket and iThink at the same time for the route (PIN → PIN, weight, COD, value); one list, cheapest first. `serviceable: false` when no courier delivers |
-| POST | `/api/v1/logistics/shipments` | ⚠️ Book the chosen quote (`provider` + `courier_id`) with that partner only; charged by the partner. Shiprocket: create order → assign AWB. iThink: create order (books the AWB). `booked: false` + `message` when the order was created but no courier assigned |
+| POST | `/api/v1/logistics/shipments` | ⚠️ Book the chosen quote (`provider` + `courier_id`) with that partner only; charged by the partner. Shiprocket: create order → assign AWB. iThink: create order (books the AWB). `booked: false` + `message` when the order was created but no courier assigned. Once booked, the same call asks Shiprocket to collect the parcel and fetches the label (`label_url`, `pickup_requested`, `follow_up_problem`; never undoes the booking) |
 
 The frontend's **Ship an order** page runs this flow: fill the order → *Check couriers* (both partners, by PIN code) → pick one → *Book*. A partner's couriers can only be booked when the pickup is known to it (Shiprocket pickup location / iThink warehouse ID).
 
 ```bash
 python resources/tests/test_logistics_quotes.py    # --live also asks both partners
 python resources/tests/test_logistics_booking.py   # offline only: nothing is booked
+```
+
+### Boutique pickup addresses (CRM-B)
+
+Every CRM-B boutique ships on Scaleezy's own Shiprocket and iThink accounts, so this service keeps the record of
+which pickup address belongs to which boutique (tables `boutiques`, `boutique_pickups`). A boutique adds an address
+→ **PENDING_APPROVAL** → Scaleezy staff approve it → we register it with every partner (free) → **VERIFYING** →
+**READY** once any partner can collect from it (or **REJECTED**, with a reason the boutique sees). Partner names:
+`SCZ-<pickup id> <boutique>` in Shiprocket, `<boutique> (SCZ-<pickup id>)` in iThink.
+
+Changing the address or phone of an approved pickup makes a **new version** (`replaces_id`) that goes through the
+same steps; the old one keeps working until the new one is READY, then retires. Partners cannot edit a pickup.
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| PUT | `/api/v1/boutiques/{boutique_id}` | CRM | Register / rename a boutique (`boutique_id` = the CRM's fixed ID) |
+| GET, POST | `/api/v1/boutiques/{boutique_id}/pickups` | CRM | List / add pickup addresses. **Answers never name a partner** |
+| PATCH, DELETE | `/api/v1/boutiques/{boutique_id}/pickups/{id}` | CRM | Change / remove one (another boutique's is 404) |
+| POST | `/api/v1/boutiques/{boutique_id}/pickups/{id}/default` | CRM | Make a READY one the default |
+| GET | `/api/v1/boutiques/{boutique_id}/booking-pickup` | CRM server | Partner IDs to book from the default (or `pickup_id`) READY pickup. Never shown to a boutique |
+| GET | `/api/v1/staff/pickups` · `/staff/pickups/{id}` | Staff | Every boutique's pickups (`status`, `boutique_id`), with each partner's side and any `problem` |
+| POST | `/api/v1/staff/pickups/{id}/approve` · `/reject` | Staff | Approve (registers with the partners) / reject with a reason |
+| POST | `/api/v1/staff/pickups/{id}/retry` · `/refresh` | Staff | Register again where a partner refused (optional iThink `state_id`/`city_id`) / ask iThink for its approval |
+| POST | `/api/v1/staff/boutiques/{boutique_id}/pickups/import` | Staff | One-off move of a pickup the CRM registered itself (sends nothing to the partners) |
+
+A background loop asks iThink every 15 minutes whether waiting warehouses are approved.
+
+```bash
+python resources/tests/test_boutique_pickups.py   # offline: in-memory database, fake partners
 ```
 
 ### ScaleEzy Inventory
@@ -184,6 +214,8 @@ Frontend, **Inventory** group: *Parcels* (state, problem, courier, label; *Book 
 | POST | `/api/v1/shiprocket/pickup-locations` | Add a pickup location (`pickup_location` name must be unique) |
 | GET | `/api/v1/shiprocket/serviceability` | Couriers, rates and delivery estimates between two PIN codes (pass `order_id`, or `cod` + `weight`) |
 | POST | `/api/v1/shiprocket/courier/assign-awb` | ⚠️ Book a courier for a shipment: `{"shipment_id", "courier_id"}` (charged to the Shiprocket wallet) |
+| POST | `/api/v1/shiprocket/courier/pickup` | Ask the courier to collect a booked shipment: `{"shipment_id"}` (free; for when booking's `pickup_requested` was false) |
+| POST | `/api/v1/shiprocket/courier/label` | Label PDF of a booked shipment: `{"shipment_id"}` → `label_url` (free) |
 | GET | `/api/v1/shiprocket/orders` | List orders (`page`, `per_page`, `search`, `from_date`, `to_date`, `filter_by` + `filter`, `sort`). `status` = `new`, `on_hold`, `ready_to_ship`, `pickup_scheduled`, `in_transit`, `delivered`, `cancelled`, `rto` or `returns` groups Shiprocket's status text and filters the latest 1000 orders |
 | POST | `/api/v1/shiprocket/orders` | Create a custom order (status NEW; no courier, no charge). `sub_total` is computed if omitted; an item without `sku` gets one from its name (`Silk Saree - Maroon` → `SILK-SAREE-MAROON`) |
 | PUT | `/api/v1/shiprocket/orders` | Update an order by `channel_order_id` (Shiprocket only changes items, payment, dimensions; before AWB) |
