@@ -170,8 +170,16 @@ are unique, so one is never sent twice.
 | GET | `/api/v1/boutiques/{id}/shipments/{sid}/label` | The label **PDF itself** (not a partner link) |
 | POST | `/api/v1/boutiques/{id}/shipments/refresh` | Ask the partners where moving parcels are (`ids`, or all); a parcel never moves back |
 | GET | `/api/v1/staff/shipments` | Every boutique's shipments, with the partner details (staff) |
+| GET | `/api/v1/boutiques/{id}/shipments/{sid}/manifest` | Handover sheet PDF, when the courier makes one (`has_manifest`; iThink) |
+| POST | `/api/v1/boutiques/{id}/shipments/{sid}/failed-delivery` | After a failed attempt: `reattempt` (a day, optional new number / address) or `return` (a reason) (`can_retry_delivery`; iThink) |
+| PUT | `/api/v1/boutiques/{id}/shipments/{sid}/delivery-address` | New address before collection, same PIN code (`can_change_address`; Shiprocket) |
+| POST | `/api/v1/boutiques/{id}/shipments/{sid}/paid` | The customer paid: COD → prepaid (`can_mark_paid`; iThink) |
+| GET | `/api/v1/staff/remittances/{date}` | iThink's COD payout for a day, matched to boutiques by AWB (staff) |
 
-Messages a boutique sees never name a partner ("the courier partner" instead).
+Messages a boutique sees never name a partner ("the courier partner" instead). Each shipment says what its courier can
+do (`has_manifest`, `can_change_address`, `can_mark_paid`, `can_retry_delivery`); when it cannot, the answer is a 409 in
+plain words. Return pickups are not offered yet: booking a return courier is charged, and who pays it belongs with the
+boutique wallets.
 
 ```bash
 python resources/tests/test_boutique_pickups.py     # offline: in-memory database, fake partners

@@ -5,7 +5,7 @@ an opaque quote_id. StaffShipmentView has everything.
 """
 from datetime import date, datetime
 from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from src.logistics_app.schemas import ShipmentAddress, ShipmentItem
 
 BOOKING = "BOOKING"
@@ -94,6 +94,11 @@ class ShipmentView(BaseModel):
     needs_pickup_request: bool = Field(False, description="Booked, but the courier has not been asked to collect yet")
     pickup_scheduled_date: Optional[str] = None
     has_label: bool = False
+    # What this booking's courier can do now (no partner named: just yes or no).
+    has_manifest: bool = False
+    can_change_address: bool = False
+    can_mark_paid: bool = False
+    can_retry_delivery: bool = False
     message: Optional[str] = None
     created_at: datetime
     booked_at: Optional[datetime] = None
@@ -109,6 +114,45 @@ class StaffShipmentView(ShipmentView):
     pickup_requested: Optional[bool] = None
     problem: Optional[str] = None
     boutique_name: Optional[str] = None
+
+
+class FailedDeliveryIn(BaseModel):
+    """What to do after the courier could not deliver."""
+
+    action: Literal["reattempt", "return"] = Field(..., description="reattempt = try again; return = send it back to the boutique")
+    reattempt_date: Optional[date] = Field(None, description="Needed to try again: today or later")
+    remark: Optional[str] = Field(None, max_length=200, description="Needed to send it back: why")
+    phone: Optional[str] = Field(None, pattern=r"^\d{10}$", description="The customer's number for the new attempt")
+    address: Optional[str] = Field(None, max_length=200, description="A corrected address for the new attempt")
+
+    @model_validator(mode="after")
+    def _needs(self):
+        if self.action == "reattempt" and not self.reattempt_date:
+            raise ValueError("Choose the day for the new delivery attempt")
+        if self.action == "reattempt" and self.reattempt_date and self.reattempt_date < date.today():
+            raise ValueError("The new delivery attempt cannot be in the past")
+        if self.action == "return" and not (self.remark or "").strip():
+            raise ValueError("Say why the parcel goes back")
+        return self
+
+
+class RemittanceBoutique(BaseModel):
+    boutique_id: str
+    boutique_name: Optional[str] = None
+    parcels: int
+    amount: float = Field(..., description="COD the partner paid out for this boutique's parcels")
+    expected: float = Field(..., description="COD this boutique's parcels were booked to collect")
+
+
+class RemittanceReport(BaseModel):
+    """One day's COD payout from a partner, matched to boutiques by AWB (staff)."""
+
+    date: date
+    partner: str
+    remittances: List[dict] = Field(..., description="The partner's own payout lines")
+    total_amount: float
+    boutiques: List[RemittanceBoutique]
+    unmatched: List[dict] = Field(..., description="Paid parcels with no booking here")
 
 
 class ShipmentIds(BaseModel):

@@ -6,15 +6,19 @@ import httpx
 from src.config.boutique_config import LABEL_MAX_BYTES
 from src.config.inventory_config import ITHINK_LABEL_PAGE_SIZE
 from src.inventory_app import partners as inventory_partners
+from src.ithink_app.ithink_ndr_app.schemas import NdrAction, NdrRequest
+from src.ithink_app.ithink_ndr_app.services import ithink_ndr_service
 from src.ithink_app.ithink_orders_app.schemas import OrderQuery
 from src.ithink_app.ithink_orders_app.services import ithink_orders_service
+from src.ithink_app.ithink_remittance_app.services import ithink_remittance_service
 from src.ithink_app.ithink_shipping_app.schemas import LabelOptions
 from src.ithink_app.ithink_shipping_app.services import ithink_shipping_service
 from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery
 from src.logistics_app.services import logistics_service
 from src.shiprocket_app.shiprocket_courier_app.services import shiprocket_courier_service
-from src.shiprocket_app.shiprocket_orders_app.schemas import OrderListQuery
+from src.shiprocket_app.shiprocket_orders_app.schemas import OrderListQuery, UpdateDeliveryAddressRequest
 from src.shiprocket_app.shiprocket_orders_app.services import shiprocket_orders_service
+from src.shiprocket_app.shiprocket_shipments_app.services import shiprocket_shipments_service
 
 ITHINK_TRACK_BATCH = 10
 
@@ -88,6 +92,41 @@ class ShipmentPartners:
             answer = await ithink_shipping_service.get_document("label", [awb], LabelOptions(page_size=ITHINK_LABEL_PAGE_SIZE))
             return answer.get("file_url")
         return (await shiprocket_courier_service.generate_label(int(shipment_id))).get("label_url")
+
+    # ---------- After booking: what each partner can do (None / raise = it cannot) ----------
+
+    async def manifest_url(self, provider: str, awb: Optional[str], shipment_id: Optional[str]) -> Optional[str]:
+        """The handover sheet the courier signs at pickup. Shiprocket only has one once it made it."""
+        if provider == "ithink":
+            return (await ithink_shipping_service.get_document("manifest", [awb])).get("file_url")
+        detail = await shiprocket_shipments_service.get_shipment(int(shipment_id))
+        return detail.get("manifest_url")
+
+    async def failed_delivery(self, awb: str, action: str, reattempt_date: Optional[date], remark: Optional[str],
+                              phone: Optional[str], address: Optional[str]) -> Tuple[bool, str]:
+        """iThink: try delivering again, or send the parcel back to the boutique (RTO)."""
+        answer = await ithink_ndr_service.add_actions(NdrRequest(shipments=[NdrAction(
+            awb_number=awb, action="rto" if action == "return" else "reattempt", reattempt_date=reattempt_date,
+            mobile=phone, address=address, rto_remark=remark)]))
+        row = next((r for r in answer.get("results") or [] if str(r.get("key")) == awb), None)
+        return bool(row.get("success") if row else answer.get("success")), str((row or {}).get("remark") or answer.get("message") or "")
+
+    async def change_address(self, provider_order_id: str, customer: Dict[str, Any]) -> None:
+        """Shiprocket: the customer's delivery address, before the courier collects."""
+        await shiprocket_orders_service.update_delivery_address(int(provider_order_id), UpdateDeliveryAddressRequest(
+            customer_name=customer["name"], phone=customer["phone"], address=customer["address"],
+            address_2=customer.get("address_2") or None, city=customer["city"], state=customer["state"],
+            country=customer.get("country") or "India", pincode=customer["pincode"], email=customer.get("email")))
+
+    async def mark_paid(self, awb: str) -> str:
+        """iThink: cash on delivery → prepaid (the courier stops collecting)."""
+        return str((await ithink_orders_service.update_payment(awb)).get("message") or "")
+
+    async def remittance(self, day: date) -> Dict[str, Any]:
+        """iThink's COD payout for a day: the summary and the shipments it paid for."""
+        summary = await ithink_remittance_service.list_remittances(day)
+        details = await ithink_remittance_service.remittance_details(day)
+        return {"remittances": summary.get("remittances") or [], "shipments": details.get("shipments") or []}
 
     async def download(self, url: str) -> bytes:
         """The label PDF itself, so the CRM can hand it over without a partner's link."""

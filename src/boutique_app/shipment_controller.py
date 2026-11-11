@@ -3,18 +3,25 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from src.boutique_app.services import PickupError
 from src.boutique_app.shipment_schemas import (
-    BOOKED, BookIn, QuoteList, QuoteQueryIn, ShipmentView, StaffShipmentList, StaffShipmentView,
+    BOOKED, BookIn, FailedDeliveryIn, QuoteList, QuoteQueryIn, RemittanceReport, ShipmentView, StaffShipmentList,
+    StaffShipmentView,
 )
-from src.boutique_app.shipments import LABEL_STATUSES, ShipmentError, ShipmentService, shipment_service
+from src.boutique_app.shipments import CANCELLABLE, LABEL_STATUSES, ShipmentError, ShipmentService, shipment_service
+from src.logistics_app.schemas import ShipmentAddress
 
 BOUTIQUE_FIELDS = set(ShipmentView.model_fields)
 
 
 def _common(row: Dict[str, Any]) -> Dict[str, Any]:
+    provider, status = row.get("provider"), row.get("status")
+    on_the_way = bool(row.get("awb")) and status in LABEL_STATUSES
     return {
-        "needs_pickup_request": row.get("provider") == "shiprocket" and row.get("status") == BOOKED
-        and row.get("pickup_requested") is False,
-        "has_label": bool(row.get("awb")) and row.get("status") in LABEL_STATUSES,
+        "needs_pickup_request": provider == "shiprocket" and status == BOOKED and row.get("pickup_requested") is False,
+        "has_label": on_the_way,
+        "has_manifest": on_the_way and provider == "ithink",
+        "can_change_address": provider == "shiprocket" and status in CANCELLABLE and bool(row.get("provider_order_id")),
+        "can_mark_paid": provider == "ithink" and on_the_way and row.get("payment") == "cod",
+        "can_retry_delivery": provider == "ithink" and status == "FAILED_ATTEMPT",
     }
 
 
@@ -67,6 +74,23 @@ class ShipmentController:
         pdf = await self._call(self.service.label(boutique_id, shipment_id))
         return Response(content=pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="label-{shipment_id}.pdf"'})
+
+    async def manifest(self, boutique_id: str, shipment_id: int) -> Response:
+        pdf = await self._call(self.service.manifest(boutique_id, shipment_id))
+        return Response(content=pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="handover-{shipment_id}.pdf"'})
+
+    async def failed_delivery(self, boutique_id: str, shipment_id: int, body: FailedDeliveryIn) -> ShipmentView:
+        return shipment_view(await self._call(self.service.failed_delivery(boutique_id, shipment_id, body)))
+
+    async def change_address(self, boutique_id: str, shipment_id: int, body: ShipmentAddress) -> ShipmentView:
+        return shipment_view(await self._call(self.service.change_address(boutique_id, shipment_id, body)))
+
+    async def mark_paid(self, boutique_id: str, shipment_id: int) -> ShipmentView:
+        return shipment_view(await self._call(self.service.mark_paid(boutique_id, shipment_id)))
+
+    async def remittance(self, day) -> RemittanceReport:
+        return RemittanceReport(**await self._call(self.service.remittance(day)))
 
     async def refresh(self, boutique_id: str, ids: Optional[List[int]]) -> List[ShipmentView]:
         return [shipment_view(r) for r in await self._call(self.service.refresh(boutique_id, ids))]

@@ -56,7 +56,7 @@ class ShipmentRepository:
 
     async def list_shipments(self, boutique_id: Optional[str] = None, statuses: Optional[Iterable[str]] = None,
                              ids: Optional[Iterable[int]] = None, order_number: Optional[str] = None,
-                             limit: int = 500) -> List[Dict[str, Any]]:
+                             awbs: Optional[Iterable[str]] = None, limit: int = 500) -> List[Dict[str, Any]]:
         query = _with_boutique()
         conditions = []
         if boutique_id is not None:
@@ -67,6 +67,8 @@ class ShipmentRepository:
             conditions.append(shipments.c.id.in_(list(ids)))
         if order_number:
             conditions.append(shipments.c.order_number == order_number)
+        if awbs is not None:
+            conditions.append(shipments.c.awb.in_(list(awbs)))
         if conditions:
             query = query.where(and_(*conditions))
         async with get_engine().connect() as conn:

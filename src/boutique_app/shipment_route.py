@@ -4,12 +4,15 @@
                                         a courier option is an opaque quote_id.
 /staff/shipments                        Scaleezy staff: every boutique's shipments, with partners.
 """
+from datetime import date
 from typing import Annotated, List, Optional
 from fastapi import APIRouter, Path, Query, status
 from src.boutique_app.shipment_controller import shipment_controller
 from src.boutique_app.shipment_schemas import (
-    BookIn, QuoteList, QuoteQueryIn, ShipmentIds, ShipmentView, StaffShipmentList,
+    BookIn, FailedDeliveryIn, QuoteList, QuoteQueryIn, RemittanceReport, ShipmentIds, ShipmentView,
+    StaffShipmentList,
 )
+from src.logistics_app.schemas import ShipmentAddress
 
 BOUTIQUE_ID = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$",
                    description="The CRM's ID for the boutique (never changes)")
@@ -72,6 +75,37 @@ async def request_pickup(shipment_id: int, boutique_id: str = BOUTIQUE_ID):
             responses={200: {"content": {"application/pdf": {}}}})
 async def label(shipment_id: int, boutique_id: str = BOUTIQUE_ID):
     return await shipment_controller.label(boutique_id, shipment_id)
+
+
+@router.get("/boutiques/{boutique_id}/shipments/{shipment_id}/manifest",
+            summary="The handover sheet the courier signs at pickup (PDF), when the courier makes one",
+            responses={200: {"content": {"application/pdf": {}}}})
+async def manifest(shipment_id: int, boutique_id: str = BOUTIQUE_ID):
+    return await shipment_controller.manifest(boutique_id, shipment_id)
+
+
+@router.post("/boutiques/{boutique_id}/shipments/{shipment_id}/failed-delivery", response_model=ShipmentView,
+             summary="After a failed delivery: try again on a day, or send the parcel back (when can_retry_delivery)")
+async def failed_delivery(body: FailedDeliveryIn, shipment_id: int, boutique_id: str = BOUTIQUE_ID):
+    return await shipment_controller.failed_delivery(boutique_id, shipment_id, body)
+
+
+@router.put("/boutiques/{boutique_id}/shipments/{shipment_id}/delivery-address", response_model=ShipmentView,
+            summary="Change the delivery address before collection, same PIN code (when can_change_address)")
+async def change_address(body: ShipmentAddress, shipment_id: int, boutique_id: str = BOUTIQUE_ID):
+    return await shipment_controller.change_address(boutique_id, shipment_id, body)
+
+
+@router.post("/boutiques/{boutique_id}/shipments/{shipment_id}/paid", response_model=ShipmentView,
+             summary="The customer paid: stop collecting cash on delivery (when can_mark_paid)")
+async def mark_paid(shipment_id: int, boutique_id: str = BOUTIQUE_ID):
+    return await shipment_controller.mark_paid(boutique_id, shipment_id)
+
+
+@router.get("/staff/remittances/{day}", response_model=RemittanceReport,
+            summary="A day's COD payout matched to boutiques (staff)")
+async def remittance(day: date):
+    return await shipment_controller.remittance(day)
 
 
 @router.get("/staff/shipments", response_model=StaffShipmentList,

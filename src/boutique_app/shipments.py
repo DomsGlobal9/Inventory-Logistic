@@ -23,13 +23,13 @@ from src.boutique_app.services import BoutiqueService, PickupError, boutique_ser
 from src.boutique_app.shipment_partners import ShipmentPartners, shipment_partners
 from src.boutique_app.shipment_repository import DuplicateOrderNumber, ShipmentRepository
 from src.boutique_app.shipment_schemas import (
-    BOOKED, BOOKING, CANCELLED, FAILED, NOT_BOOKED, TRACKED, UNKNOWN, BookIn, QuoteQueryIn,
+    BOOKED, BOOKING, CANCELLED, FAILED, NOT_BOOKED, TRACKED, UNKNOWN, BookIn, FailedDeliveryIn, QuoteQueryIn,
 )
 from src.config.boutique_config import NOT_FOUND_GRACE_SECONDS, QUOTE_TTL_SECONDS
 from src.config.logistics_config import AFTER_BOOKING_TIMEOUT_SECONDS
 from src.inventory_app.partners import describe_error, partner_time, to_inventory_status
 from src.inventory_app.repository import utcnow
-from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery, ShipmentPickup
+from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery, ShipmentAddress, ShipmentPickup
 
 logger = logging.getLogger(__name__)
 
@@ -313,10 +313,113 @@ class ShipmentService:
             values.update(status=status, status_at=partner_time(reading.get("time")))
         await self.repository.update_shipment(shipment["id"], values)
 
+    # ================= What a courier can do after booking =================
+    # Not every partner can do everything. When the boutique's courier cannot, the answer is a
+    # 409 saying so in plain words, never the partner's name.
+
+    async def manifest(self, boutique_id: str, shipment_id: int) -> bytes:
+        """The handover sheet the courier signs at pickup, as a PDF."""
+        shipment = await self.own(boutique_id, shipment_id)
+        if not shipment.get("awb") or shipment["status"] not in LABEL_STATUSES:
+            raise ShipmentError(409, "There is no handover sheet for this shipment", shipment)
+        try:
+            url = await self.partners.manifest_url(shipment["provider"], shipment.get("awb"), shipment.get("shipment_id"))
+        except Exception as exc:
+            raise ShipmentError(502, f"The handover sheet could not be fetched: {neutral(describe_error(exc))}", shipment) from exc
+        if not url:
+            raise ShipmentError(409, "This courier makes the handover sheet at pickup: the label is enough", shipment)
+        try:
+            return await self.partners.download(url)
+        except Exception as exc:
+            raise ShipmentError(502, f"The handover sheet could not be fetched: {neutral(describe_error(exc))}", shipment) from exc
+
+    async def failed_delivery(self, boutique_id: str, shipment_id: int, body: FailedDeliveryIn) -> Dict[str, Any]:
+        """After a failed delivery attempt: try again (on a day, maybe a corrected address or
+        number), or send the parcel back to the boutique."""
+        shipment = await self.own(boutique_id, shipment_id)
+        if shipment["status"] != "FAILED_ATTEMPT":
+            raise ShipmentError(409, "Only a parcel whose delivery failed can be retried or sent back", shipment)
+        if shipment["provider"] != "ithink":
+            raise ShipmentError(409, "This courier's failed deliveries are handled by Scaleezy: contact Scaleezy", shipment)
+        try:
+            ok, remark = await self.partners.failed_delivery(
+                shipment["awb"], body.action, body.reattempt_date, (body.remark or "").strip() or None,
+                body.phone, (body.address or "").strip() or None)
+        except Exception as exc:
+            raise ShipmentError(502, f"The courier could not be asked: {neutral(describe_error(exc))}", shipment) from exc
+        if not ok:
+            raise ShipmentError(400, f"The courier did not take it: {neutral(remark) or 'no reason given'}", shipment)
+        message = (f"Asked the courier to deliver again on {body.reattempt_date.isoformat()}."
+                   if body.action == "reattempt" else "Asked the courier to send the parcel back to you.")
+        return await self.repository.update_shipment(shipment["id"], {"message": message})
+
+    async def change_address(self, boutique_id: str, shipment_id: int, customer: ShipmentAddress) -> Dict[str, Any]:
+        """The customer's delivery address, before the courier collects the parcel."""
+        shipment = await self.own(boutique_id, shipment_id)
+        if shipment["status"] not in CANCELLABLE:
+            raise ShipmentError(409, "The address can only change before the courier collects the parcel", shipment)
+        if shipment["provider"] != "shiprocket" or not shipment.get("provider_order_id"):
+            raise ShipmentError(409, "This courier cannot change the address after booking: cancel and book "
+                                     "again with the new address", shipment)
+        if customer.pincode != ((shipment.get("request") or {}).get("customer") or {}).get("pincode"):
+            raise ShipmentError(409, "A new PIN code changes the courier and the price: cancel and book again", shipment)
+        address = customer.model_dump()
+        try:
+            await self.partners.change_address(shipment["provider_order_id"], address)
+        except Exception as exc:
+            raise ShipmentError(502, f"The courier could not be asked: {neutral(describe_error(exc))}", shipment) from exc
+        request = dict(shipment.get("request") or {})
+        request["customer"] = address
+        return await self.repository.update_shipment(shipment["id"], {
+            "request": request, "message": "Delivery address changed."})
+
+    async def mark_paid(self, boutique_id: str, shipment_id: int) -> Dict[str, Any]:
+        """The customer paid the boutique: the courier stops collecting cash on delivery."""
+        shipment = await self.own(boutique_id, shipment_id)
+        if shipment["payment"] != "cod":
+            raise ShipmentError(409, "This shipment is prepaid already", shipment)
+        if shipment["status"] not in LABEL_STATUSES:
+            raise ShipmentError(409, "Only a parcel still on its way can be changed to prepaid", shipment)
+        if shipment["provider"] != "ithink" or not shipment.get("awb"):
+            raise ShipmentError(409, "This courier cannot stop collecting cash after booking: contact Scaleezy", shipment)
+        try:
+            await self.partners.mark_paid(shipment["awb"])
+        except Exception as exc:
+            raise ShipmentError(502, f"The courier could not be asked: {neutral(describe_error(exc))}", shipment) from exc
+        return await self.repository.update_shipment(shipment["id"], {
+            "payment": "prepaid", "cod_amount": 0, "message": "Changed to prepaid: the courier collects no cash."})
+
     # ================= Staff =================
 
     async def staff_list(self, boutique_id: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:
         return await self.repository.list_shipments(boutique_id, statuses=[status] if status else None)
+
+    async def remittance(self, day: date) -> Dict[str, Any]:
+        """One day's COD payout from iThink, matched to boutiques by AWB: what each boutique's
+        customers paid, against what their parcels were booked to collect."""
+        try:
+            answer = await self.partners.remittance(day)
+        except Exception as exc:
+            raise ShipmentError(502, f"iThink's remittance could not be fetched: {describe_error(exc)}") from exc
+        paid = [row for row in answer["shipments"] if row.get("awb")]
+        known = {s["awb"]: s for s in await self.repository.list_shipments(awbs=[r["awb"] for r in paid],
+                                                                             limit=max(len(paid), 1))}
+        boutiques: Dict[str, Dict[str, Any]] = {}
+        unmatched = []
+        for row in paid:
+            shipment = known.get(row["awb"])
+            if shipment is None:
+                unmatched.append(row)
+                continue
+            entry = boutiques.setdefault(shipment["boutique_id"], {
+                "boutique_id": shipment["boutique_id"], "boutique_name": shipment.get("boutique_name"),
+                "parcels": 0, "amount": 0.0, "expected": 0.0})
+            entry["parcels"] += 1
+            entry["amount"] = round(entry["amount"] + float(row.get("amount") or 0), 2)
+            entry["expected"] = round(entry["expected"] + float(shipment.get("cod_amount") or 0), 2)
+        return {"date": day, "partner": "ithink", "remittances": answer["remittances"],
+                "total_amount": round(sum(float(r.get("amount") or 0) for r in paid), 2),
+                "boutiques": sorted(boutiques.values(), key=lambda b: -b["amount"]), "unmatched": unmatched}
 
 
 shipment_service = ShipmentService()

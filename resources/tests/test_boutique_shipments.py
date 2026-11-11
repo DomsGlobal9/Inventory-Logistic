@@ -86,6 +86,25 @@ class FakePartners:
     async def track(self, provider, awbs):
         return {awb: self.readings[awb] for awb in awbs if awb in self.readings}
 
+    async def manifest_url(self, provider, awb, shipment_id):
+        return "https://docs.example/manifest.pdf" if provider == "ithink" else None
+
+    async def failed_delivery(self, awb, action, reattempt_date, remark, phone, address):
+        self.ndr = (awb, action, reattempt_date, remark, phone, address)
+        return True, "accepted"
+
+    async def change_address(self, provider_order_id, customer):
+        self.address = (provider_order_id, customer)
+
+    async def mark_paid(self, awb):
+        self.paid = awb
+        return "Order payment updated"
+
+    async def remittance(self, day):
+        return {"remittances": [{"remittance_id": "R1", "cod_generated": 3}],
+                "shipments": [{"awb": self.remitted_awb, "amount": 1.0, "order_no": "x"},
+                              {"awb": "NOT-OURS", "amount": 2.0, "order_no": "y"}]}
+
 
 def no_partner_in(body):
     text = str(body).lower()
@@ -232,6 +251,80 @@ async def run_tests():
             r = await c.post(f"{API}/boutiques/7/shipments", json={**ORDER, "payment": "cod", "quote_id": cod_quote,
                                                                     "order_number": "B7-32"})
             assert r.status_code == 201 and r.json()["cod_amount"] == 1
+            sr_cod = r.json()
+            print("OK")
+
+            print("\n=== TEST 11: what each booking's courier can do is a yes/no, never a partner ===")
+            q = (await c.get(f"{API}/boutiques/7/quotes", params={"delivery_postcode": "560038", "weight": 0.5})).json()
+            ithink_quote = next(o for o in q["options"] if o["courier_name"] == "Delhivery Surface")["quote_id"]
+            s3 = (await c.post(f"{API}/boutiques/7/shipments", json={**ORDER, "quote_id": ithink_quote,
+                                                                      "order_number": "B7-40"})).json()
+            assert s3["has_manifest"] and not s3["can_change_address"] and not s3["can_retry_delivery"]
+            assert not s3["can_mark_paid"]  # prepaid already
+            assert not sr_cod["has_manifest"] and sr_cod["can_change_address"] and not sr_cod["can_mark_paid"]
+            no_partner_in(s3)
+            print("OK")
+
+            print("\n=== TEST 12: the handover sheet ===")
+            r = await c.get(f"{API}/boutiques/7/shipments/{s3['id']}/manifest")
+            assert r.status_code == 200 and r.content.startswith(b"%PDF") and b"manifest.pdf" in r.content
+            r = await c.get(f"{API}/boutiques/7/shipments/{sr_cod['id']}/manifest")
+            assert r.status_code == 409 and "label is enough" in r.json()["detail"]["message"]
+            print("OK")
+
+            print("\n=== TEST 13: a failed delivery: try again on a day, or send it back ===")
+            async with engine.begin() as conn:
+                await conn.execute(update(models.boutique_shipments).where(models.boutique_shipments.c.id == s3["id"])
+                                   .values(status="FAILED_ATTEMPT"))
+            assert (await c.get(f"{API}/boutiques/7/shipments/{s3['id']}")).json()["can_retry_delivery"] is True
+            bad = await c.post(f"{API}/boutiques/7/shipments/{s3['id']}/failed-delivery",
+                               json={"action": "reattempt", "reattempt_date": "2020-01-01"})
+            assert bad.status_code == 422
+            assert (await c.post(f"{API}/boutiques/7/shipments/{s3['id']}/failed-delivery",
+                                 json={"action": "return"})).status_code == 422  # needs a reason
+            tomorrow = (utcnow().date().toordinal() + 1)
+            from datetime import date as _date
+            day = _date.fromordinal(tomorrow).isoformat()
+            r = await c.post(f"{API}/boutiques/7/shipments/{s3['id']}/failed-delivery",
+                             json={"action": "reattempt", "reattempt_date": day, "phone": "9123456789"})
+            assert r.status_code == 200 and day in r.json()["message"]
+            assert fake.ndr[:2] == (s3["awb"], "reattempt") and fake.ndr[4] == "9123456789"
+            r = await c.post(f"{API}/boutiques/9/shipments/{s3['id']}/failed-delivery",
+                             json={"action": "return", "remark": "Customer refused"})
+            assert r.status_code == 404  # another boutique's
+            print("OK")
+
+            print("\n=== TEST 14: a new delivery address before collection, same PIN code only ===")
+            new_address = {**ORDER["customer"], "address": "Flat 12, Indiranagar 2nd Stage"}
+            r = await c.put(f"{API}/boutiques/7/shipments/{sr_cod['id']}/delivery-address", json=new_address)
+            assert r.status_code == 200 and fake.address[0] == "5551" and fake.address[1]["address"] == new_address["address"]
+            r = await c.put(f"{API}/boutiques/7/shipments/{sr_cod['id']}/delivery-address",
+                            json={**new_address, "pincode": "560001"})
+            assert r.status_code == 409 and "book again" in r.json()["detail"]["message"]
+            r = await c.put(f"{API}/boutiques/7/shipments/{s3['id']}/delivery-address", json=new_address)
+            assert r.status_code == 409
+            print("OK")
+
+            print("\n=== TEST 15: the customer paid: stop collecting cash ===")
+            async with engine.begin() as conn:
+                await conn.execute(update(models.boutique_shipments).where(models.boutique_shipments.c.id == s3["id"])
+                                   .values(payment="cod", cod_amount=1, status="IN_TRANSIT"))
+            assert (await c.get(f"{API}/boutiques/7/shipments/{s3['id']}")).json()["can_mark_paid"] is True
+            r = await c.post(f"{API}/boutiques/7/shipments/{s3['id']}/paid")
+            assert r.status_code == 200 and r.json()["payment"] == "prepaid" and r.json()["cod_amount"] == 0
+            assert fake.paid == s3["awb"]
+            assert (await c.post(f"{API}/boutiques/7/shipments/{s3['id']}/paid")).status_code == 409  # already
+            assert (await c.post(f"{API}/boutiques/7/shipments/{sr_cod['id']}/paid")).status_code == 409  # can't
+            print("OK")
+
+            print("\n=== TEST 16: a day's COD payout, matched to boutiques (staff) ===")
+            fake.remitted_awb = sr_cod["awb"]
+            r = await c.get(f"{API}/staff/remittances/2026-11-10")
+            assert r.status_code == 200, r.text
+            report = r.json()
+            assert report["total_amount"] == 3.0 and len(report["unmatched"]) == 1
+            assert report["boutiques"] == [{"boutique_id": "7", "boutique_name": "Boutique 7", "parcels": 1,
+                                            "amount": 1.0, "expected": 1.0}]
             print("OK")
     finally:
         shipment_service.partners = real
