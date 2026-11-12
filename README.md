@@ -186,6 +186,59 @@ python resources/tests/test_boutique_pickups.py     # offline: in-memory databas
 python resources/tests/test_boutique_shipments.py   # offline: nothing is booked or charged
 ```
 
+### Boutique shipping wallets (Razorpay)
+
+Each boutique has a wallet (`src/wallet_app`). Staff switch **charging** on per boutique; until then bookings work as
+before and nothing is taken. With charging on, booking follows the shipment's own states:
+
+| Shipment | Wallet |
+|---|---|
+| booking starts | **HOLD** the quoted rate (available → held). Not enough → **402**, before anything is saved or sent |
+| `BOOKED` / moving | **CAPTURE**: the held money is spent |
+| `FAILED` / `NOT_BOOKED` | **RELEASE**: it goes back |
+| `UNKNOWN` | stays held until `check` finds out |
+| `CANCELLED` | RELEASE, or **REFUND** if it was spent |
+
+No Scaleezy fee: the charge is exactly the courier's quoted rate. Anything a courier charges on top (weight disputes,
+returns, cancelling after pickup) is a staff **ADJUSTMENT** with a reason; it may take the balance below zero.
+Money is stored in paise; every movement is a row in `wallet_transactions`, written in the same database transaction as
+the change, and `GET /staff/wallets/check` rebuilds every balance from those rows. Tables: `boutique_wallets`,
+`wallet_transactions`, `wallet_charges`, `wallet_recharges`.
+
+**Recharges** go through Razorpay (test mode only for now): a Razorpay order per recharge → Checkout in the browser →
+the money is added **once**, by whichever reports the captured payment first: Checkout's handler (`/verify`: signature
+checked, then the payment fetched from Razorpay), the webhook (signed), or a background check every 5 minutes of
+recharges still waiting (up to 48 hours). Minimum ₹1 (Razorpay's), no maximum of ours, no withdrawals.
+
+| Variable (.env) | Use |
+|---|---|
+| `RAZORPAY_ENVIRONMENT` | Must be `test` for now; anything else switches recharges off |
+| `RAZORPAY_TEST_KEY_ID`, `RAZORPAY_TEST_KEY_SECRET` | The keys recharges use |
+| `RAZORPAY_PROD_KEY_ID`, `RAZORPAY_PROD_KEY_SECRET` | Read, **not used yet** |
+| `RAZORPAY_WEBHOOK_SECRET` | Optional; empty = the webhook is off (Checkout + the background check still credit) |
+
+Webhook URL for Razorpay's dashboard: `https://<logistics host>/api/v1/razorpay/webhook`, events `payment.captured`,
+`order.paid`, `payment.failed`. It needs no API key (it is signed instead).
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| GET | `/api/v1/boutiques/{id}/wallet` | CRM | Available, held, charging on/off, whether recharges are possible |
+| GET | `/api/v1/boutiques/{id}/wallet/transactions` | CRM | Every movement, newest first (`limit`, `before_id`) |
+| GET, POST | `/api/v1/boutiques/{id}/wallet/recharges` | CRM | List / start a recharge (`amount` ₹) → Razorpay order + Checkout options |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/verify` | CRM | Checkout's result (`razorpay_order_id`, `_payment_id`, `_signature`) |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/sync` | CRM | Ask Razorpay whether a waiting recharge was paid |
+| GET | `/api/v1/staff/wallets` · `/staff/wallets/check` | Staff | Every wallet / rebuild balances from the transactions |
+| PUT | `/api/v1/staff/wallets/{id}/enabled` | Staff | Charging on or off (`enabled`, `by`) |
+| POST | `/api/v1/staff/wallets/{id}/adjustments` | Staff | Add (+) or take (−) money with a `reason` |
+| POST | `/api/v1/razorpay/webhook` | Razorpay | Payment events (signed with `RAZORPAY_WEBHOOK_SECRET`) |
+
+The quotes answer also carries `wallet_enabled` and `wallet_available`. The frontend's **Boutiques → Wallets** page
+lists every wallet, switches charging, records adjustments, recharges through Checkout and shows the history.
+
+```bash
+python resources/tests/test_boutique_wallet.py      # offline: fake couriers and a fake Razorpay
+```
+
 ### ScaleEzy Inventory
 
 Built to Inventory's note of 28 Oct 2026, and only that. Inventory packs and weighs every parcel for shops that use

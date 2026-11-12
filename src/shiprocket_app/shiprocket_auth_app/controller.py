@@ -28,9 +28,11 @@ class ShiprocketAuthController:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
         return ShiprocketAuthStatusResponse(**result)
+    
 
     def status(self) -> ShiprocketAuthStatusResponse:
         return ShiprocketAuthStatusResponse(**self.service.status())
+    
 
     async def logout(self) -> ShiprocketLogoutResponse:
         try:

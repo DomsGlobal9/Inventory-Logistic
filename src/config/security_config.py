@@ -17,7 +17,8 @@ RATE_WINDOW_SECONDS = 60.0
 PROTECTED_PREFIX = "/api/v1/"
 # Inventory's parcel events carry their own HMAC signature (src/inventory_app/signature.py)
 # and Inventory cannot send our key, so these are checked there instead; they are still rate limited.
-SIGNED_PATHS = {"/api/v1/inventory/events"}
+# Razorpay's webhook is signed with RAZORPAY_WEBHOOK_SECRET (src/wallet_app), likewise.
+SIGNED_PATHS = {"/api/v1/inventory/events", "/api/v1/razorpay/webhook"}
 
 # Calls that spend money from a partner wallet: their own, much lower limit per key.
 CHARGED_ENDPOINTS: List[Tuple[str, Pattern[str]]] = [

@@ -219,6 +219,7 @@ fieldset .checks, .subsection { margin-top: 12px; }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .text-ok { color: var(--ok); }
+.text-off { color: var(--off); }
 
 /* One pager design for every list */
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }

@@ -11,6 +11,10 @@ as BOOKING first (its order number is unique, so a second attempt with the same 
 refused before anything is sent), the partner is called once, and the answer is recorded.
 A refusal (4xx) is FAILED: nothing was booked. No clear answer (timeout, 5xx) is UNKNOWN:
 it may have gone through, and `check` asks the partner before anyone books again.
+
+When the boutique's wallet is enabled (src/wallet_app), the quoted rate is held from it before the
+shipment is saved (not enough = refused, nothing saved or sent), and every change of the
+shipment's status settles that money: spent once booked, given back when not booked or cancelled.
 """
 import asyncio
 import logging
@@ -30,6 +34,7 @@ from src.config.logistics_config import AFTER_BOOKING_TIMEOUT_SECONDS
 from src.inventory_app.partners import describe_error, partner_time, to_inventory_status
 from src.inventory_app.repository import utcnow
 from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery, ShipmentAddress, ShipmentPickup
+from src.wallet_app.services import WalletError, WalletService, wallet_service
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +73,11 @@ def _detail(exc: HTTPException) -> str:
 
 class ShipmentService:
     def __init__(self, repository: Optional[ShipmentRepository] = None, boutiques: Optional[BoutiqueService] = None,
-                 partners: Optional[ShipmentPartners] = None):
+                 partners: Optional[ShipmentPartners] = None, wallet: Optional[WalletService] = None):
         self.repository = repository or ShipmentRepository()
         self.boutiques = boutiques or boutique_service
         self.partners = partners or shipment_partners
+        self.wallet = wallet or wallet_service
 
     # ================= Quotes (free) =================
 
@@ -103,7 +109,7 @@ class ShipmentService:
                 "delivery_postcode": query.delivery_postcode, "options": options,
                 "cheapest_quote_id": priced[0]["quote_id"] if priced else None,
                 "fastest_quote_id": min(timed, key=lambda o: o["estimated_delivery_days"])["quote_id"] if timed else None,
-                "partial": partial}
+                "partial": partial, **await self.wallet.booking_brief(boutique_id)}
 
     # ================= Booking (charged) =================
 
@@ -130,6 +136,11 @@ class ShipmentService:
             customer=body.customer, items=body.items, payment=body.payment, weight=body.weight, length=body.length,
             breadth=body.breadth, height=body.height, shipping_charges=body.shipping_charges, discount=body.discount,
             reseller_name=body.reseller_name)
+        # Paid from the wallet (when enabled): held now, settled by the status the booking ends in.
+        try:
+            charge = await self.wallet.hold_for_booking(boutique_id, quote["rate"], body.order_number)
+        except WalletError as exc:
+            raise ShipmentError(exc.status, exc.message) from exc
         try:
             shipment = await self.repository.insert_shipment({
                 "boutique_id": boutique_id, "pickup_id": pickup["pickup_id"], "order_number": body.order_number,
@@ -138,7 +149,12 @@ class ShipmentService:
                 "cod_amount": request.total if body.payment == "cod" else 0,
                 "status": BOOKING, "status_at": utcnow(), "request": request.model_dump(mode="json")})
         except DuplicateOrderNumber as exc:
+            await self.wallet.release(charge, f"Not sent: order number {body.order_number} was used already")
             raise ShipmentError(409, "A booking with this order number exists already: use a new number") from exc
+        except Exception:
+            await self.wallet.release(charge, f"Not sent: booking {body.order_number} could not be saved")
+            raise
+        await self.wallet.attach(charge, shipment["id"])
 
         try:
             booking = await self.partners.book(request)
@@ -159,8 +175,10 @@ class ShipmentService:
                                                   "through. Check it before booking again.", problem=why)
 
     async def _set(self, shipment: Dict[str, Any], status: str, message: str, **values) -> Dict[str, Any]:
-        return await self.repository.update_shipment(shipment["id"], {
+        shipment = await self.repository.update_shipment(shipment["id"], {
             "status": status, "status_at": utcnow(), "message": message, **values})
+        await self.wallet.on_shipment(shipment)
+        return shipment
 
     async def _apply_booking(self, shipment: Dict[str, Any], booking: Dict[str, Any], follow_up: bool) -> Dict[str, Any]:
         values: Dict[str, Any] = {
@@ -311,7 +329,9 @@ class ShipmentService:
         status = to_inventory_status(reading.get("text"))
         if status and status != shipment["status"] and RANK.get(status, -1) >= RANK.get(shipment["status"], 0):
             values.update(status=status, status_at=partner_time(reading.get("time")))
-        await self.repository.update_shipment(shipment["id"], values)
+        updated = await self.repository.update_shipment(shipment["id"], values)
+        if "status" in values:
+            await self.wallet.on_shipment(updated)
 
     # ================= What a courier can do after booking =================
     # Not every partner can do everything. When the boutique's courier cannot, the answer is a

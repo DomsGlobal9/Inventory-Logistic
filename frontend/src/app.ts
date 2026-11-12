@@ -22,6 +22,7 @@ import { renderIThinkStorePage } from './ithink_app/ithink_store_app/page';
 import { renderParcelsPage } from './inventory_app/parcels_page';
 import { renderStoresPage } from './inventory_app/stores_page';
 import { renderShopsPage } from './inventory_app/shops_page';
+import { renderWalletsPage } from './wallet_app/page';
 
 interface Route {
   path: string;
@@ -36,6 +37,7 @@ const routes: Route[] = [
   { group: 'Logistics', path: 'logistics/ship', label: 'Ship an order', icon: 'truck', render: renderShipPage },
   { group: 'Logistics', path: 'logistics/quotes', label: 'Compare rates', icon: 'scale', render: renderQuotesPage },
   { group: 'Logistics', path: 'pincode', label: 'Pincode lookup', icon: 'mapPin', render: renderPincodePage },
+  { group: 'Boutiques', path: 'boutiques/wallets', label: 'Wallets', icon: 'wallet', render: renderWalletsPage },
   { group: 'Inventory', path: 'inventory/parcels', label: 'Parcels', icon: 'package', render: renderParcelsPage },
   { group: 'Inventory', path: 'inventory/stores', label: 'Store mapping', icon: 'warehouse', render: renderStoresPage },
   { group: 'Inventory', path: 'inventory/shops', label: 'Shops & products', icon: 'store', render: renderShopsPage },

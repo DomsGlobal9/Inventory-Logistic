@@ -13,6 +13,8 @@ from src.core.db import close_engine, create_tables
 from src.inventory_app.inventory_client import inventory_http
 from src.inventory_app.worker import inventory_worker
 from src.boutique_app.worker import pickup_worker
+from src.wallet_app.razorpay_client import razorpay_client
+from src.wallet_app.worker import recharge_worker
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,7 @@ async def lifespan(app: FastAPI):
         await create_tables()
         inventory_worker.start()
         pickup_worker.start()
+        recharge_worker.start()
     except Exception as exc:
         # A wrong DATABASE_URL is a setup mistake, not a crash: say what to fix in one line.
         logger.error(
@@ -34,6 +37,7 @@ async def lifespan(app: FastAPI):
             exc.__class__.__name__, exc)
         logger.debug("Database connection error", exc_info=True)
     yield
+    await recharge_worker.stop()
     await pickup_worker.stop()
     await inventory_worker.stop()
     await inventory_http.close()
@@ -41,6 +45,7 @@ async def lifespan(app: FastAPI):
     await postal_code_service.close()
     await shiprocket_http.close()
     await ithink_http.close()
+    await razorpay_client.close()
 
 
 def create_app() -> FastAPI:
