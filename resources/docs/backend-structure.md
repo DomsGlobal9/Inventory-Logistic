@@ -1,5 +1,8 @@
 # Logistics backend structure and file map
 
+**Since this snapshot (10 Dec 2026):** `src/wallet_app/` and the safe booking files of `src/inventory_app/` were added, see
+below and [SHIPPING_WALLET.md](SHIPPING_WALLET.md). API keys are required now, so problem 1 at the end is solved.
+
 Snapshot of commit `c8b5b58` on branch `feat/ithink-apis`. Purposes come from each file's own header, or from its class and function names where it has no header, plus a direct read of the wiring files. Not every line was read, so treat a one-line purpose as a guide.
 
 This is a separate project from the CRM: **FastAPI**, not Django, with its own git repository.
@@ -55,6 +58,8 @@ This is a separate project from the CRM: **FastAPI**, not Django, with its own g
 | `src/ithink_app/` | Everything that talks to iThink Logistics (7 features) |
 | `src/logistics_app/` | One layer over both partners: quotes and booking |
 | `src/inventory_app/` | Integration with ScaleEzy Inventory |
+| `src/boutique_app/` | CRM-B boutiques: pickup addresses and shipments |
+| `src/wallet_app/` | Shipping wallets, COD cash, our partner balances |
 | `resources/` | Data files, docs and tests |
 | `frontend/` | The React frontend, not covered here |
 
@@ -162,7 +167,24 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `parcel_mapper.py` | Turns Inventory's parcel into a booking request |
 | `partners.py` | Labels, pickups and tracking for each partner |
 | `models.py` | Tables: shops, parcels, events, updates |
-| `worker.py` | Background loop that resends and retries |
+| `worker.py` | Background loop that resends, retries, settles unclear bookings and books parcels that waited |
+| `booking.py` | Books a parcel safely: hold, attempt, answer, next partner, unknown |
+| `booking_models.py`, `booking_repository.py` | Attempts, what booking knows about a parcel, the timeline |
+| `parcel_actions.py` | What a shop sees of its parcels and can do with them |
+
+## src/wallet_app/
+
+| File | Purpose |
+|---|---|
+| `ledger.py` | The book. The only place wallet money moves |
+| `services.py` | Recharges, corrections, refunds, return and weight charges |
+| `rules.py` | Settings, margins and the price of a parcel |
+| `cod.py` | Cash on delivery: expected, received, paid out |
+| `balances.py` | Our own partner accounts, and the low-balance warnings |
+| `nightly.py`, `worker.py` | The nightly check, and the loop that runs it |
+| `issues.py` | What staff have to look at |
+| `booking_words.py`, `money.py` | Reading a refusal; paise and rupees |
+| `models.py`, `schemas.py`, `route.py` | Tables, shapes, endpoints |
 
 ## resources/
 
@@ -181,13 +203,14 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `tests/test_ithink_apis.py` | iThink |
 | `tests/test_logistics_quotes.py`, `test_logistics_booking.py` | The partner layer |
 | `tests/test_inventory_integration.py` | Inventory integration, offline |
+| `tests/test_shipping_wallet.py` | The wallet and safe booking: one test per case, offline |
 | `tests/test_postal_code.py` | Pincode lookup |
 
 ## What is actually wrong
 
 Most serious first.
 
-1. **No sign-in on the API.** No route has any sign-in or permission check. The only protected route is the incoming Inventory events route, which checks a signature. `src/app.py` also allows requests from any website (`allow_origins=["*"]`). Anyone who can reach this server could book charged shipments, cancel orders and read the wallet balance. This is the urgent one if it is on the public internet.
+1. **(Solved: API keys, and a separate key for money.) No sign-in on the API.** No route has any sign-in or permission check. The only protected route is the incoming Inventory events route, which checks a signature. `src/app.py` also allows requests from any website (`allow_origins=["*"]`). Anyone who can reach this server could book charged shipments, cancel orders and read the wallet balance. This is the urgent one if it is on the public internet.
 2. **Item price is capped at ₹1.** `MAX_ITEM_PRICE = 1.0` in `src/config/order_config.py` is deliberate for testing, and `frontend/src/config/env_config.ts` has a matching limit. Both must be raised before real orders.
 3. **Large data files in git.** The 23 MB CSV and the 26 MB SQLite file hold the same data, and the app can rebuild the SQLite from the CSV. Tracking both makes the repository heavier with every change.
 4. **No database migrations.** `core/db.py` uses `create_all` at startup, which creates missing tables but does not change existing ones. Adding a column to a live table will not happen on its own. Alembic is not installed.

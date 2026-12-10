@@ -72,7 +72,8 @@ Scaleezy-Logistic/
 │   │   └── ithink_store_app/      # Connected stores and their orders
 │   ├── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
 │   ├── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
-│   └── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
+│   ├── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
+│   └── wallet_app/            # Shipping wallets: prepaid money per shop / boutique, COD cash, our partner balances
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -93,9 +94,10 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | Setting | Meaning |
 |---|---|
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
 | `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
 | `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 120) |
-| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again` |
+| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
 | `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
 | `CORS_ORIGINS` | Browser origins allowed to call the API (the admin screen) |
@@ -128,6 +130,19 @@ The frontend's **Ship an order** page runs this flow: fill the order → *Check 
 ```bash
 python resources/tests/test_logistics_quotes.py    # --live also asks both partners
 python resources/tests/test_logistics_booking.py   # offline only: nothing is booked
+```
+
+### Shipping wallet and safe booking
+
+Shops and boutiques can pay for shipping from a prepaid wallet. **Off by default**: nothing changes for a shop until its
+wallet is switched on. Booking is safe for everyone: an attempt is saved before the partner is asked, a timeout is
+checked instead of sent again, and the other partner is tried only after a clear no.
+
+Every case, the endpoints for the screens and the staff, the settings, and what to do before switching it on:
+**[resources/docs/SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md)**.
+
+```bash
+python resources/tests/test_shipping_wallet.py   # offline: fake couriers; WALLET_TEST_DATABASE_URL for Postgres
 ```
 
 ### Boutique pickup addresses (CRM-B)
@@ -178,8 +193,8 @@ are unique, so one is never sent twice.
 
 Messages a boutique sees never name a partner ("the courier partner" instead). Each shipment says what its courier can
 do (`has_manifest`, `can_change_address`, `can_mark_paid`, `can_retry_delivery`); when it cannot, the answer is a 409 in
-plain words. Return pickups are not offered yet: booking a return courier is charged, and who pays it belongs with the
-boutique wallets.
+plain words. Return pickups are not offered yet. A boutique that pays from a wallet sees our price as `rate`; a booking its
+wallet cannot pay answers 409 with the amount to add, and nothing is sent.
 
 ```bash
 python resources/tests/test_boutique_pickups.py     # offline: in-memory database, fake partners
@@ -206,8 +221,14 @@ Inventory `BOOKED` with the label and every status change, plus the cash collect
 
 How it runs:
 - **Booking:** right after a parcel is stored, with the cheapest courier from the partners its store is linked to
-  (only COD couriers for cash on delivery). A parcel that cannot be booked shows why (store not linked, no PIN code,
-  no email or HSN from Inventory, ...); fix it, then *book again*.
+  (only COD couriers for cash on delivery); if that partner clearly refuses, the other one. A parcel that cannot be
+  booked shows why (store not linked, no PIN code, no email or HSN from Inventory, ...); fix it, then *book again*.
+- **No clear answer** (a timeout, or a restart in the middle): the parcel is `UNKNOWN` and the partner is asked for our
+  own order number until it is clear. It cannot be booked again before that.
+- **Order numbers:** the partner gets `<dispatch number>-<8 characters>`, new for every attempt, because dispatch
+  numbers start again in every shop and all shops share our one account.
+- **A shop's own calls** are under `/api/v1/inventory/shops/{client_id}/...` (parcels, cancel, label, price, wallet, COD):
+  see [SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md).
 - **Updates to Inventory** are kept until accepted: sent in order per parcel, retried with growing gaps up to 12 times;
   a refusal (400 / 404) is not retried and shows as `failed_updates` on the parcel.
 - **Statuses:** Shiprocket / iThink are asked every 30 min and their wording becomes Inventory's statuses
@@ -324,6 +345,7 @@ python resources/tests/test_ithink_apis.py
 
 ### Architecture decisions
 
+- [Shipping wallet and safe booking](resources/docs/SHIPPING_WALLET.md): how it works, every case, endpoints, settings, and what to do before switching it on.
 - [Logistics plan](resources/docs/LOGISTICS_PLAN.md): destination, rules, steps and target API for the multi-partner logistics layer (Shiprocket, iThink Logistics, more later).
 - [ADR-001: Multi-provider logistics layer](resources/docs/adr/ADR-001-multi-provider-logistics-layer.md): one provider-neutral `logistics_app` (Shiprocket, iThink, more later) with cached, parallel rate comparison (~10–20 ms cached, ≈ 300 ms uncached), single-provider booking/tracking, and webhook-based tracking. Status: Proposed.
 
