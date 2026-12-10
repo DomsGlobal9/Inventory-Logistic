@@ -1299,6 +1299,18 @@ async def _(w):
     assert await b_wallet(w, bid) == (50000, 0)
 
 
+@case("boutique: cash on delivery switched off is said as 400; the CRM reads 404 and 409 on quotes as 'no pickup address'")
+async def _(w):
+    bid = await a_boutique(w, 50000)
+    await w.post("/staff/money/settings", {"cod_enabled": False, "by": "Asha"}, method="PUT")
+    r = await w.c.get(f"{API}/boutiques/{bid}/quotes", params={"delivery_postcode": "560038", "weight": 0.5, "cod": True})
+    assert r.status_code == 400 and "Cash on delivery is not open yet" in r.json()["detail"], (r.status_code, r.text)
+    assert len(await options(w, bid)) == 2  # prepaid is not touched
+    # And a boutique with no pickup address still answers 404 or 409, which the CRM relies on
+    r = await w.c.get(f"{API}/boutiques/no-pickup/quotes", params={"delivery_postcode": "560038", "weight": 0.5})
+    assert r.status_code in (404, 409), r.text
+
+
 @case("boutique without a wallet: the partner's rate and behaviour, exactly as before")
 async def _(w):
     bid = await a_boutique(w, 0, wallet=False)

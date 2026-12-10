@@ -90,7 +90,8 @@ class ShipmentService:
             wallet, settings = await ledger.wallet_of(("boutique", boutique_id)), await rules.current()
             margin = await rules.margin_for(wallet["id"], settings)
             if query.cod and not settings["cod_enabled"]:
-                raise ShipmentError(409, "Cash on delivery is not open yet: ask the customer to pay online")
+                # 400, not 409: on quotes the CRM reads 404 and 409 as "no pickup address".
+                raise ShipmentError(400, "Cash on delivery is not open yet: ask the customer to pay online")
         rows, options, prices = [], [], {}
         for quote in answer.get("quotes") or []:
             provider = _field(quote, "provider")

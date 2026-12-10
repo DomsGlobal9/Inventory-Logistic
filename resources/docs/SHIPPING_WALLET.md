@@ -138,7 +138,8 @@ states through its updates (it accepts only courier statuses): the screens read 
 booking does send `CANCELLED`.
 
 **Boutiques (CRM-B):** nothing to change. With a wallet, `rate` in quotes and shipments is our price, and a booking the
-wallet cannot pay answers 409 with what to add. The wallet pages are `/api/v1/boutiques/{id}/wallet...`.
+wallet cannot pay answers 409 with what to add. Quotes for cash on delivery while it is switched off answer 400 (the CRM reads
+404 and 409 on quotes as "no pickup address"). The wallet pages are `/api/v1/boutiques/{id}/wallet...`.
 
 ## 5. For staff (the Platform Console)
 
