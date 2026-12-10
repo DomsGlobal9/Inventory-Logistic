@@ -40,6 +40,10 @@ def stand_in(config: SecurityConfig) -> FastAPI:
     async def events():
         return {"reached": "events"}
 
+    @app.post("/api/v1/staff/money/wallets/1/recharges")
+    async def add_money():
+        return {"reached": "money"}
+
     app.add_middleware(AccessGuard, config=config)
     app.add_middleware(CORSMiddleware, allow_origins=[ORIGIN], allow_methods=["*"],
                        allow_headers=["Content-Type", "Authorization", API_KEY_HEADER])
@@ -146,7 +150,19 @@ async def run_tests():
     assert KEY not in key_id(KEY) and key_id(KEY) == key_id(KEY) != key_id(OTHER_KEY)
     print("OK")
 
-    print("\n=== TEST 11: the limiter refills over time ===")
+    print("\n=== TEST 11: wallet money needs a money key; an ordinary key cannot add money ===")
+    money, path = "m" * 40, "/api/v1/staff/money/wallets/1/recharges"
+    async with client(keyed(money_keys=[money])) as c:
+        assert (await c.post(path)).status_code == 401
+        r = await c.post(path, headers={API_KEY_HEADER: KEY})
+        assert r.status_code == 403 and "LOGISTICS_MONEY_KEYS" in r.json()["detail"]
+        assert (await c.post(path, headers={API_KEY_HEADER: money})).status_code == 200
+        assert (await c.get("/api/v1/logistics/quotes", headers={API_KEY_HEADER: money})).status_code == 200
+    async with client(keyed(production=True)) as c:  # forgotten on the server: refused, not open
+        assert (await c.post(path, headers={API_KEY_HEADER: KEY})).status_code == 403
+    print("OK")
+
+    print("\n=== TEST 12: the limiter refills over time ===")
     now = [0.0]
     limiter = RateLimiter(2, window_seconds=60, clock=lambda: now[0])
     assert limiter.hit("a") == 0 and limiter.hit("a") == 0
@@ -156,7 +172,7 @@ async def run_tests():
     assert limiter.hit("a") == 0
     print("OK")
 
-    print("\n=== TEST 12: the real app documents the key and is wrapped by the guard ===")
+    print("\n=== TEST 13: the real app documents the key and is wrapped by the guard ===")
     from src.main import app
     spec = app.openapi()
     assert spec["components"]["securitySchemes"]["ApiKey"]["name"] == API_KEY_HEADER

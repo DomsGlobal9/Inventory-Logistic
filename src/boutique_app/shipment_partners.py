@@ -15,12 +15,16 @@ from src.ithink_app.ithink_shipping_app.schemas import LabelOptions
 from src.ithink_app.ithink_shipping_app.services import ithink_shipping_service
 from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery
 from src.logistics_app.services import logistics_service
+from src.shiprocket_app.shiprocket_account_app.schemas import StatementQuery
+from src.shiprocket_app.shiprocket_account_app.services import shiprocket_account_service
 from src.shiprocket_app.shiprocket_courier_app.services import shiprocket_courier_service
 from src.shiprocket_app.shiprocket_orders_app.schemas import OrderListQuery, UpdateDeliveryAddressRequest
 from src.shiprocket_app.shiprocket_orders_app.services import shiprocket_orders_service
 from src.shiprocket_app.shiprocket_shipments_app.services import shiprocket_shipments_service
 
 ITHINK_TRACK_BATCH = 10
+ITHINK_BILL_BATCH = 25
+STATEMENT_MAX_PAGES = 50
 
 
 class ShipmentPartners:
@@ -127,6 +131,28 @@ class ShipmentPartners:
         summary = await ithink_remittance_service.list_remittances(day)
         details = await ithink_remittance_service.remittance_details(day)
         return {"remittances": summary.get("remittances") or [], "shipments": details.get("shipments") or []}
+
+    async def billed(self, provider: str, awbs: List[str], since: date, until: date) -> Dict[str, float]:
+        """{awb: ₹ the partner has charged us for it}. Shiprocket: every line of its statement in those days,
+        so parcels we do not know show up too. iThink: the bills of the AWBs given, once billed."""
+        total: Dict[str, float] = {}
+        if provider == "shiprocket":
+            page = 1
+            while page <= STATEMENT_MAX_PAGES:
+                answer = await shiprocket_account_service.get_statement(StatementQuery(page=page, per_page=100, from_date=since, to_date=until))
+                for line in answer["entries"]:
+                    if line.get("awb_code"):
+                        total[line["awb_code"]] = total.get(line["awb_code"], 0) + (line["debit_amount"] or 0) - (line["credit_amount"] or 0)
+                if not answer["pagination"]["has_next"]:
+                    break
+                page += 1
+            return total
+        for start in range(0, len(awbs), ITHINK_BILL_BATCH):
+            answer = await ithink_orders_service.list_orders(OrderQuery(awb_numbers=",".join(awbs[start:start + ITHINK_BILL_BATCH])))
+            for row in answer.get("orders") or []:
+                if row["charges"]["billed"] and row.get("awb"):
+                    total[row["awb"]] = row["charges"]["total"]
+        return total
 
     async def download(self, url: str) -> bytes:
         """The label PDF itself, so the CRM can hand it over without a partner's link."""

@@ -6,6 +6,8 @@
   before, so local work and the offline tests are unaffected.
 - Inventory's parcel events (SIGNED_PATHS) are signed with their own secret and checked by
   the inventory app; they skip the key but are rate limited by caller address.
+- Wallet money (/staff/money/...) needs a key from LOGISTICS_MONEY_KEYS: the keys shops' and
+  boutiques' servers hold cannot add money to a wallet.
 - Limits per minute: every call per key; charged calls (booking) far lower per key; wrong
   keys per address, so a key cannot be guessed by trying many.
 - The root health check and the API docs stay open; they hold nothing secret.
@@ -21,7 +23,7 @@ from typing import Optional
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from src.config.security_config import (
-    API_KEY_HEADER, CHARGED_ENDPOINTS, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
+    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
     SecurityConfig, security_config,
 )
 from src.core.rate_limit import RateLimiter
@@ -116,10 +118,11 @@ class AccessGuard:
             return self._too_many(wait, path, f"ip:{ip}") if wait else None
 
         if self.config.keys_required:
-            if not self.config.api_keys:
+            if not self.config.api_keys and not self.config.money_keys:
                 return _refuse(503, "The API is not configured: LOGISTICS_API_KEYS is not set on the server.")
             presented = _presented_key(scope)
-            if not presented or not self._known(presented):
+            money = self._in(self.config.money_keys, presented)
+            if not presented or not (self._in(self.config.api_keys, presented) | money):
                 wait = self.auth_failures.hit(f"ip:{ip}")
                 if wait:
                     return self._too_many(wait, path, f"ip:{ip}")
@@ -127,6 +130,9 @@ class AccessGuard:
                                "no API key" if not presented else "unknown API key")
                 return _refuse(401, f"Missing or invalid API key. Send it in the {API_KEY_HEADER} header.")
             caller = key_id(presented)
+            if (path.rstrip("/") + "/").startswith(MONEY_PREFIX + "/") and not money:
+                logger.warning("Refused %s %s: %s may not move money", method, path, caller)
+                return _refuse(403, "This key may not use the staff money calls. They need a key from LOGISTICS_MONEY_KEYS.")
         else:
             return None  # development without keys: open and unlimited, exactly as before
 
@@ -139,10 +145,11 @@ class AccessGuard:
                 return self._too_many(wait, path, caller, booking=True)
         return None
 
-    def _known(self, presented: str) -> bool:
+    @staticmethod
+    def _in(keys: list, presented: str) -> bool:
         # Check every key (no early exit), each in constant time.
         matched = False
-        for key in self.config.api_keys:
+        for key in keys:
             matched |= hmac.compare_digest(presented.encode(), key.encode())
         return matched
 

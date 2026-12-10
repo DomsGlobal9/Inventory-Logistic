@@ -1,6 +1,6 @@
 """Database access for the Inventory integration (SQLAlchemy Core, works on Postgres and SQLite)."""
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -140,17 +140,16 @@ class InventoryRepository:
             total = (await conn.execute(count)).scalar_one()
             return total, [_row(r) for r in await conn.execute(query)]
 
-    async def claim_for_booking(self, parcel_id: str, from_states: Iterable[str]) -> bool:
-        """READY (or NEEDS_ATTENTION, when a person retries) → BOOKING, only if nobody else got there first."""
-        async with get_engine().begin() as conn:
-            result = await conn.execute(update(parcels).where(and_(
-                parcels.c.parcel_id == parcel_id, parcels.c.state.in_(list(from_states)),
-            )).values(state="BOOKING", problem=None, updated_at=utcnow()))
-            return result.rowcount == 1
-
     async def update_parcel(self, parcel_id: str, **values: Any) -> None:
         async with get_engine().begin() as conn:
             await conn.execute(update(parcels).where(parcels.c.parcel_id == parcel_id).values(updated_at=utcnow(), **values))
+
+    async def change_status(self, conn: AsyncConnection, parcel_id: str, before: Optional[str], status: str, at: datetime) -> bool:
+        """The parcel's new status, only if it is still where the caller saw it."""
+        done = await conn.execute(update(parcels).where(and_(
+            parcels.c.parcel_id == parcel_id, parcels.c.status.is_(None) if before is None else parcels.c.status == before,
+        )).values(status=status, status_at=at, tracked_at=utcnow(), updated_at=utcnow()))
+        return done.rowcount == 1
 
     async def ready_parcels(self, limit: int = 20) -> List[str]:
         async with get_engine().connect() as conn:

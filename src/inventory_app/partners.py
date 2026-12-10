@@ -27,6 +27,14 @@ def describe_error(exc: Exception) -> str:
     return getattr(exc, "message", None) or str(exc) or exc.__class__.__name__
 
 
+_PARTNER_WORDS = re.compile(r"\b(shiprocket|ithink(\s*logistics)?)\b", re.IGNORECASE)
+
+
+def neutral(text: Optional[str]) -> str:
+    """A partner's message, with no partner named in it (shops and boutiques do not deal with them)."""
+    return _PARTNER_WORDS.sub("the courier partner", str(text or "")).strip()
+
+
 # ---------- After booking: pickup and label ----------
 
 async def after_booking(provider: str, booking: Dict[str, Any], request_pickup: bool = True) -> Dict[str, Any]:

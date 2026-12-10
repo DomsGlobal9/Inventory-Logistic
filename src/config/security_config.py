@@ -19,12 +19,16 @@ PROTECTED_PREFIX = "/api/v1/"
 # and Inventory cannot send our key, so these are checked there instead; they are still rate limited.
 SIGNED_PATHS = {"/api/v1/inventory/events"}
 
+# Wallet money is added, taken and paid out here: only with a key from LOGISTICS_MONEY_KEYS.
+MONEY_PREFIX = "/api/v1/staff/money"
+
 # Calls that spend money from a partner wallet: their own, much lower limit per key.
 CHARGED_ENDPOINTS: List[Tuple[str, Pattern[str]]] = [
     ("POST", re.compile(r"^/api/v1/logistics/shipments/?$")),
     ("POST", re.compile(r"^/api/v1/shiprocket/courier/assign-awb/?$")),
     ("POST", re.compile(r"^/api/v1/ithink/orders/?$")),
     ("POST", re.compile(r"^/api/v1/inventory/parcels/[^/]+/book-again/?$")),
+    ("POST", re.compile(r"^/api/v1/inventory/shops/[^/]+/parcels/[^/]+/(book-again|accept-price)/?$")),
     ("POST", re.compile(r"^/api/v1/boutiques/[^/]+/shipments/?$")),
 ]
 
@@ -33,12 +37,12 @@ def _split(raw: str) -> List[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-def _usable_keys(raw: str) -> List[str]:
+def _usable_keys(raw: str, name: str = "LOGISTICS_API_KEYS") -> List[str]:
     keys = []
     for key in _split(raw):
         if len(key) < MIN_API_KEY_LENGTH:
             # Never log the key itself.
-            logger.error("Ignoring an API key in LOGISTICS_API_KEYS: shorter than %d characters", MIN_API_KEY_LENGTH)
+            logger.error("Ignoring an API key in %s: shorter than %d characters", name, MIN_API_KEY_LENGTH)
             continue
         keys.append(key)
     return keys
@@ -47,6 +51,7 @@ def _usable_keys(raw: str) -> List[str]:
 @dataclass
 class SecurityConfig:
     api_keys: List[str] = field(default_factory=list)
+    money_keys: List[str] = field(default_factory=list)  # also good for every other call
     production: bool = False
     cors_origins: List[str] = field(default_factory=list)
     rate_per_minute: int = 120
@@ -57,12 +62,13 @@ class SecurityConfig:
     @property
     def keys_required(self) -> bool:
         """Keys are checked when any are set, and always in production."""
-        return bool(self.api_keys) or self.production
+        return bool(self.api_keys) or bool(self.money_keys) or self.production
 
 
 def load() -> SecurityConfig:
     return SecurityConfig(
         api_keys=_usable_keys(settings.LOGISTICS_API_KEYS.get_secret_value()),
+        money_keys=_usable_keys(settings.LOGISTICS_MONEY_KEYS.get_secret_value(), "LOGISTICS_MONEY_KEYS"),
         production=settings.ENVIRONMENT.strip().lower() == "production" or bool(os.environ.get("RENDER")),
         cors_origins=_split(settings.CORS_ORIGINS),
         rate_per_minute=settings.RATE_LIMIT_PER_MINUTE,

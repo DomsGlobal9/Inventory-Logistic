@@ -6,11 +6,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import httpx
+from fastapi import HTTPException
 from src.main import app
 from src.ithink_app.ithink_client import IThinkAPIError
 from src.logistics_app.controller import logistics_controller
 from src.logistics_app.providers.ithink_provider import IThinkProvider
 from src.logistics_app.providers.shiprocket_provider import ShiprocketProvider
+from src.logistics_app.schemas import BookShipmentRequest
 from src.logistics_app.services import LogisticsService
 from src.shiprocket_app.shiprocket_client import ShiprocketAPIError
 
@@ -122,6 +124,21 @@ async def run_tests():
             print(f"Status: {r.status_code}, message: {body['message']}")
             assert r.status_code == 200 and body["booked"] is False and "Wallet balance is insufficient" in body["message"]
             assert body["provider_order_id"] == "16178831"
+
+            print("\n=== TEST 2b: the courier step fails with an error -> the caller learns which order was left behind ===")
+
+            class RefusingCourier(FakeShiprocketCourier):
+                async def assign_awb(self, shipment_id, courier_id=None):
+                    raise ShiprocketAPIError(422, "Courier not available")
+            use(sr_courier=RefusingCourier())
+            assert (await client.post(URL, json=BODY)).status_code == 422  # this endpoint answers as before
+            try:
+                await logistics_controller.service.book(BookShipmentRequest(**BODY))
+            except HTTPException as exc:
+                assert exc.left_behind == {"provider_order_id": "16178831", "shipment_id": "16090281"}
+            else:
+                raise AssertionError("the refusal was lost")
+            print("OK")
 
             print("\n=== TEST 3: Shiprocket order error -> HTTP error, no AWB call ===")
             _, sr_courier, _ = use(sr_orders=FakeShiprocketOrders(ShiprocketAPIError(422, "Order Id already exists")))

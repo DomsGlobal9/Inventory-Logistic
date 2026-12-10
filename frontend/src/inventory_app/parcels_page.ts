@@ -12,6 +12,9 @@ const PAGE_SIZE = 25;
 const FILTERS: { label: string; state: ParcelState | '' }[] = [
   { label: 'All', state: '' },
   { label: STATE_WORDS.NEEDS_ATTENTION, state: 'NEEDS_ATTENTION' },
+  { label: STATE_WORDS.UNKNOWN, state: 'UNKNOWN' },
+  { label: STATE_WORDS.WAITING_FOR_MONEY, state: 'WAITING_FOR_MONEY' },
+  { label: STATE_WORDS.WAITING_FOR_SCALEEZY, state: 'WAITING_FOR_SCALEEZY' },
   { label: STATE_WORDS.READY, state: 'READY' },
   { label: STATE_WORDS.BOOKED, state: 'BOOKED' },
 ];
