@@ -94,7 +94,7 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | Setting | Meaning |
 |---|---|
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
-| `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
+| `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` and `/api/v1/staff/wallets/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
 | `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
 | `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 120) |
 | `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
@@ -194,11 +194,69 @@ are unique, so one is never sent twice.
 Messages a boutique sees never name a partner ("the courier partner" instead). Each shipment says what its courier can
 do (`has_manifest`, `can_change_address`, `can_mark_paid`, `can_retry_delivery`); when it cannot, the answer is a 409 in
 plain words. Return pickups are not offered yet. A boutique that pays from a wallet sees our price as `rate`; a booking its
-wallet cannot pay answers 409 with the amount to add, and nothing is sent.
+wallet cannot pay answers 402 with the amount to add, and nothing is sent.
 
 ```bash
 python resources/tests/test_boutique_pickups.py     # offline: in-memory database, fake partners
 python resources/tests/test_boutique_shipments.py   # offline: nothing is booked or charged
+```
+
+### Recharging online (Razorpay), and a boutique's wallet
+
+There is **one wallet and one book** for everyone (`src/wallet_app/ledger.py`); this part is the online payment on top, and
+the calls the CRM and the **Boutiques → Wallets** page use for a boutique. Staff switch **charging** on per boutique; until
+then bookings work as before and nothing is taken. With charging on, booking follows the shipment's own states:
+
+| Shipment | Wallet |
+|---|---|
+| booking starts | **HOLD** the price shown in the quote. Not enough → **402** with what to add, before anything is saved or sent |
+| `BOOKED` / moving | **CAPTURE**: the held money is spent |
+| `FAILED` / `NOT_BOOKED` | **RELEASE**: it goes back |
+| `UNKNOWN` | stays held until we find out (by ourselves, or `check`) |
+| `CANCELLED` | RELEASE, or **REFUND** if it was spent |
+
+The price is the courier's rate plus our margin and GST (set them to 0 for the exact rate). Every movement is a line that is
+never changed or deleted, and `GET /staff/wallets/check` rebuilds every balance from the lines.
+
+**Recharges:** a Razorpay order per recharge → Checkout in the browser → the money is added **once**, by whichever reports the
+captured payment first: Checkout's handler (`/verify`: signature checked, then the payment fetched from Razorpay), the webhook
+(signed), or a background check every 5 minutes of recharges still waiting (up to 48 hours). The smallest recharge is the
+setting `min_recharge_paise` (₹500 now). Razorpay's fee is taken from what is added, unless `razorpay_fee_paid_by` is `scaleezy`.
+A refund made in Razorpay's dashboard, or a lost dispute, is taken back from the wallet by itself (it needs the webhook).
+
+| Variable (.env) | Use |
+|---|---|
+| `RAZORPAY_ENVIRONMENT` | `test` or `live`: which pair of keys is used. Anything else switches online recharges off |
+| `RAZORPAY_TEST_KEY_ID`, `RAZORPAY_TEST_KEY_SECRET` | Test keys (`rzp_test_...`): no real money |
+| `RAZORPAY_PROD_KEY_ID`, `RAZORPAY_PROD_KEY_SECRET` | Live keys (`rzp_live_...`) |
+| `RAZORPAY_WEBHOOK_SECRET` | Empty = the webhook is off: payments are still found, refunds and disputes are **not** |
+| `RAZORPAY_ALLOW_TEST_RECHARGES` | The live server refuses test mode, because test money would pay for real parcels. `true` allows it, to try it out |
+
+Webhook URL for Razorpay's dashboard: `https://<logistics host>/api/v1/razorpay/webhook`, events `payment.captured`,
+`order.paid`, `payment.failed`, `refund.processed`, `payment.dispute.created`, `payment.dispute.won`, `payment.dispute.lost`.
+It needs no API key (it is signed instead).
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| GET | `/api/v1/boutiques/{id}/wallet` | CRM | Available, held, what can be spent, charging on/off, whether recharges are possible |
+| GET | `/api/v1/boutiques/{id}/wallet/transactions` | CRM | Every movement, newest first (`limit`, `before_id`) |
+| GET, POST | `/api/v1/boutiques/{id}/wallet/recharges` | CRM | List / start a recharge (`amount` ₹) → Razorpay order + Checkout options |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/verify` | CRM | Checkout's result (`razorpay_order_id`, `_payment_id`, `_signature`) |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/sync` | CRM | Ask Razorpay whether a waiting recharge was paid |
+| same four | `/api/v1/inventory/shops/{client_id}/wallet/recharges...` | Inventory | The same for a shop |
+| GET | `/api/v1/staff/wallets` · `/staff/wallets/check` | Staff | Every boutique's wallet / rebuild balances from the lines |
+| PUT | `/api/v1/staff/wallets/{id}/enabled` | Staff | Charging on or off (`enabled`, `by`) |
+| POST | `/api/v1/staff/wallets/{id}/adjustments` | Staff | Add (+) or take (−) money with a `reason` |
+| POST | `/api/v1/razorpay/webhook` | Razorpay | Payment, refund and dispute events (signed with `RAZORPAY_WEBHOOK_SECRET`) |
+
+`/staff/wallets` needs a key from `LOGISTICS_MONEY_KEYS`. The admin page builds its key into the page, so put a money key
+there only on a computer or address nobody else can open.
+
+The quotes answer also carries `wallet_enabled` and `wallet_available`. The frontend's **Boutiques → Wallets** page
+lists every wallet, switches charging, records adjustments, recharges through Checkout and shows the history.
+
+```bash
+python resources/tests/test_boutique_wallet.py      # offline: fake couriers and a fake Razorpay
 ```
 
 ### ScaleEzy Inventory
@@ -426,11 +484,18 @@ flowchart TD
 
 ### B. 💰 Shop owner: recharge the wallet
 
-1. Pay ScaleEzy by UPI or bank transfer (at least ₹500).
-2. Enter the amount and the payment's UTR number: `POST S/wallet/recharges`. It waits as `PENDING`.
-3. Staff see the money in the bank and confirm: `POST M/recharges/{id}/confirm`. Wrong number: `/reject`, and it can be entered again.
-4. The money is in the wallet, and parcels that waited for it book by themselves, oldest first.
-5. The statement shows every line: `GET S/wallet/entries`.
+**Online (a few seconds):**
+
+1. Enter an amount (at least ₹500): `POST S/wallet/recharges`. The answer opens Razorpay's payment window.
+2. Pay by UPI, card or bank there. The screen sends Razorpay's result to `.../{id}/verify`, and the money is in the wallet.
+3. Closed the window, lost the internet? We ask Razorpay ourselves every 5 minutes; a *Check* button (`.../{id}/sync`) asks now.
+
+**By bank transfer (staff confirm):**
+
+1. Pay ScaleEzy, then enter the amount and the payment's UTR number: `POST S/wallet/bank-recharges`. It waits as `PENDING`.
+2. Staff see the money in the bank and confirm: `POST M/recharges/{id}/confirm`. Wrong number: `/reject`, and it can be entered again.
+
+Either way, parcels that waited for money book by themselves, oldest first, and the statement shows every line: `GET S/wallet/entries`.
 
 ### C. Packer: send an order
 
@@ -486,14 +551,14 @@ This cash is never mixed into the wallet. A shop's shipping debt is taken from i
 3. Choose one and book: `POST B/shipments`. 💰 Too little in the wallet: it says how much to add, and nothing is sent.
 4. Print the label, follow the parcel, cancel, try again or return: `B/shipments/{id}/...`.
 5. No answer from the courier: the shipment is `UNKNOWN`. We settle it by ourselves after 5 minutes, or press *check*.
-6. 💰 Recharge and see the statement: `B/wallet`, the same as a shop.
+6. 💰 Recharge as a shop does (flow B), and see every movement: `B/wallet`, `B/wallet/transactions`.
 
 A boutique chooses its courier; a shop gets the cheapest one automatically.
 
 ### H. ScaleEzy staff: every day
 
 1. **What needs a person:** `GET M/issues`. Everything below also lands there.
-2. 💰 **Recharges to confirm:** `GET M/recharges?state=PENDING`, oldest first.
+2. 💰 **Bank recharges to confirm:** `GET M/recharges?state=PENDING`, oldest first. Online ones need nobody.
 3. **Our courier accounts:** `GET M/accounts`. Under 3 days of spending is a warning, under 1 day is urgent. After recharging
    Shiprocket or iThink, say so (`POST M/accounts/{account}/recharge`): waiting parcels then book by themselves.
 4. **Parcels waiting for us:** recharge, or approve a dearer courier with `POST M/parcels/{id}/approve-extra`.

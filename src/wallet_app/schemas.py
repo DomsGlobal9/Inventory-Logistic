@@ -23,6 +23,9 @@ class WalletView(BaseModel):
     low: bool
     low_line_paise: int
     min_recharge_paise: int
+    recharge_enabled: Optional[bool] = Field(None, description="It can be recharged online now")
+    recharge_mode: Optional[str] = Field(None, description="test: Razorpay test mode, no real money")
+    recharge_message: Optional[str] = Field(None, description="Why online recharges are off, when they are")
 
 
 class EntryView(BaseModel):
@@ -248,6 +251,7 @@ class SettingsChange(BaseModel):
     auto_extra_limit_paise: Optional[int] = Field(None, ge=0, le=MAX_PAISE)
     absorb_cap_paise: Optional[int] = Field(None, ge=0, le=100000)
     min_recharge_paise: Optional[int] = Field(None, ge=100, le=MAX_PAISE)
+    razorpay_fee_paid_by: Optional[Literal["shop", "scaleezy"]] = Field(None, description="Who pays Razorpay's fee on online recharges")
     low_wallet_paise: Optional[int] = Field(None, ge=0, le=MAX_PAISE)
     return_percent: Optional[float] = Field(None, ge=0, le=300)
     cod_enabled: Optional[bool] = None

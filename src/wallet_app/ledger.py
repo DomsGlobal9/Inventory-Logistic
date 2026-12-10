@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from src.core.db import get_engine
 from src.inventory_app.repository import _row, utcnow
 from src.wallet_app.models import (
-    wallet_entries as entries, wallet_holds as holds, wallet_owners as owners, wallet_recharges as recharges, wallets,
+    razorpay_recharges, wallet_entries as entries, wallet_holds as holds, wallet_owners as owners, wallet_payins as payins, wallets,
 )
 
 Owner = Tuple[str, str]  # ("shop", clientId) or ("boutique", boutique_id)
@@ -113,7 +113,7 @@ class Ledger:
             if current is None:
                 await conn.execute(owners.insert().values(kind=owner[0], owner_id=owner[1], wallet_id=wallet_id))
                 return True
-            for table in (entries, recharges):
+            for table in (entries, payins, razorpay_recharges):
                 if (await conn.execute(select(table.c.id).where(table.c.wallet_id == current).limit(1))).first():
                     return current == wallet_id
             await conn.execute(update(owners).where(

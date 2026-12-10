@@ -7,6 +7,7 @@ from src.inventory_app.route import router as inventory_router
 from src.boutique_app.route import router as boutique_router
 from src.boutique_app.shipment_route import router as boutique_shipment_router
 from src.wallet_app.route import router as wallet_router
+from src.wallet_app.boutique_route import router as boutique_wallet_router
 
 # Main router: common connection point for every feature router, mounted under /api/v1.
 # To add a feature (e.g. shipments, orders, tracking), create src/<name>_app/
@@ -20,4 +21,5 @@ main_router.include_router(logistics_router)
 main_router.include_router(inventory_router)
 main_router.include_router(boutique_router)
 main_router.include_router(boutique_shipment_router)
+main_router.include_router(boutique_wallet_router)
 main_router.include_router(wallet_router)

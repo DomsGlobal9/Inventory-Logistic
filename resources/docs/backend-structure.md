@@ -184,6 +184,8 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `nightly.py`, `worker.py` | The nightly check, and the loop that runs it |
 | `issues.py` | What staff have to look at |
 | `booking_words.py`, `money.py` | Reading a refusal; paise and rupees |
+| `online.py`, `razorpay_client.py` | Online recharges through Razorpay: start, check, add once, take back |
+| `controller.py`, `boutique_route.py`, `boutique_schemas.py` | A boutique's wallet and online recharges, as the CRM and the admin page call them |
 | `models.py`, `schemas.py`, `route.py` | Tables, shapes, endpoints |
 
 ## resources/
@@ -203,7 +205,8 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `tests/test_ithink_apis.py` | iThink |
 | `tests/test_logistics_quotes.py`, `test_logistics_booking.py` | The partner layer |
 | `tests/test_inventory_integration.py` | Inventory integration, offline |
-| `tests/test_shipping_wallet.py` | The wallet and safe booking: one test per case, offline |
+| `tests/test_shipping_wallet.py` | The wallet, safe booking and online recharges: one test per case, offline |
+| `tests/test_boutique_wallet.py` | The CRM's wallet calls and Razorpay, offline |
 | `tests/test_real_connectors.py` | Booking through the real Shiprocket and iThink code; only the internet is faked |
 | `tests/test_postal_code.py` | Pincode lookup |
 

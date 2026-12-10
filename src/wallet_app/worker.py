@@ -1,5 +1,5 @@
-"""Background loop for money: reads our partner balances every 15 minutes, settles boutiques' unclear
-bookings, and runs the nightly check. One per process; every step is safe to run twice."""
+"""Background loop for money: asks Razorpay about recharges still waiting (a closed browser, no webhook),
+reads our partner balances every 15 minutes, settles boutiques' unclear bookings, and runs the nightly check. One per process; every step is safe to run twice."""
 import asyncio
 import logging
 import time
@@ -8,6 +8,7 @@ from src.boutique_app.shipments import shipment_service
 from src.config.wallet_config import BALANCE_READ_SECONDS
 from src.wallet_app import nightly
 from src.wallet_app.balances import partner_accounts
+from src.wallet_app.online import online_recharges
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,8 @@ class MoneyWorker:
             self._task = None
 
     async def round(self) -> None:
-        steps = [("Settling boutiques' bookings", shipment_service.settle_unclear), ("The nightly check", nightly.run_if_due)]
+        steps = [("Checking online recharges", online_recharges.sync_waiting),
+                 ("Settling boutiques' bookings", shipment_service.settle_unclear), ("The nightly check", nightly.run_if_due)]
         if time.monotonic() - self._last_read >= BALANCE_READ_SECONDS:
             self._last_read = time.monotonic()
             steps.insert(0, ("Reading our partner balances", partner_accounts.read_all))

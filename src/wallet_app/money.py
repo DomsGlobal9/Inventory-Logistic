@@ -12,8 +12,8 @@ def percent_of(paise: int, percent: Any) -> int:
     return int((Decimal(paise) * Decimal(str(percent)) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-def rupees(paise: int) -> str:
-    """For people: ₹60, ₹59.50, -₹1, ₹1,20,000."""
+def rupees(paise: int, always_paise: bool = False) -> str:
+    """For people: ₹60, ₹59.50, -₹1, ₹1,20,000. `always_paise`: ₹60.00, where amounts stand side by side."""
     whole, part = divmod(abs(paise), 100)
     digits = str(whole)
     head, tail = digits[:-3], digits[-3:]
@@ -22,4 +22,4 @@ def rupees(paise: int) -> str:
         groups.insert(0, head[-2:])
         head = head[:-2]
     text = ",".join([*groups, tail])
-    return f"{'-' if paise < 0 else ''}₹{text}" + (f".{part:02d}" if part else "")
+    return f"{'-' if paise < 0 else ''}₹{text}" + (f".{part:02d}" if part or always_paise else "")

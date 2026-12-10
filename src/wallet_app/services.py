@@ -15,7 +15,7 @@ from src.inventory_app.repository import _row, utcnow
 from src.wallet_app import issues, rules
 from src.wallet_app.cod import cod_book
 from src.wallet_app.ledger import Ledger, Owner, Ref, can_spend, ledger, limit_of, transaction
-from src.wallet_app.models import wallet_recharges as recharges, wallets, weight_charges as weights
+from src.wallet_app.models import wallet_payins as payins, wallets, weight_charges as weights
 from src.wallet_app.money import rupees
 from src.wallet_app.rules import WalletError
 
@@ -90,11 +90,11 @@ class WalletService:
         if await self.ledger.get(wallet_id, conn) is None:
             raise WalletError(404, f"No wallet {wallet_id}")
         twice = WalletError(409, f"The payment {utr} has been entered already. Each payment counts once.")
-        live = and_(recharges.c.utr == utr, recharges.c.state != "REJECTED")
-        if (await conn.execute(select(recharges.c.id).where(live))).first():
+        live = and_(payins.c.utr == utr, payins.c.state != "REJECTED")
+        if (await conn.execute(select(payins.c.id).where(live))).first():
             raise twice
         try:
-            done = await conn.execute(recharges.insert().values(
+            done = await conn.execute(payins.insert().values(
                 wallet_id=wallet_id, amount_paise=amount, utr=utr, method=method, state="PENDING", note=note,
                 requested_by=by, created_at=utcnow()))
         except IntegrityError as exc:
@@ -103,15 +103,15 @@ class WalletService:
 
     async def recharge(self, recharge_id: int, conn=None) -> Dict[str, Any]:
         async with transaction(conn) as c:
-            row = _row((await c.execute(select(recharges).where(recharges.c.id == recharge_id))).first())
+            row = _row((await c.execute(select(payins).where(payins.c.id == recharge_id))).first())
         if row is None:
             raise WalletError(404, f"No recharge {recharge_id}")
         return row
 
     async def _decide(self, conn, recharge_id: int, came_from: str, to: str, by: str, **values) -> Dict[str, Any]:
         """Move a recharge on, once: the second person to press the button is told."""
-        done = await conn.execute(update(recharges).where(
-            and_(recharges.c.id == recharge_id, recharges.c.state == came_from)).values(
+        done = await conn.execute(update(payins).where(
+            and_(payins.c.id == recharge_id, payins.c.state == came_from)).values(
             state=to, decided_by=by, decided_at=utcnow(), **values))
         row = await self.recharge(recharge_id, conn)
         if not done.rowcount:
@@ -132,8 +132,8 @@ class WalletService:
 
     async def _mark_first(self, conn, wallet_id: int) -> None:
         """The usual extra limit starts with the first recharge, and stops if the only one is taken back."""
-        kept = (await conn.execute(select(recharges.c.decided_at).where(and_(
-            recharges.c.wallet_id == wallet_id, recharges.c.state == "CONFIRMED")).order_by(recharges.c.id).limit(1))).first()
+        kept = (await conn.execute(select(payins.c.decided_at).where(and_(
+            payins.c.wallet_id == wallet_id, payins.c.state == "CONFIRMED")).order_by(payins.c.id).limit(1))).first()
         await conn.execute(update(wallets).where(wallets.c.id == wallet_id).values(first_recharge_at=kept.decided_at if kept else None))
 
     async def reject_recharge(self, recharge_id: int, by: str, reason: str) -> Dict[str, Any]:
@@ -156,14 +156,37 @@ class WalletService:
             await self._mark_first(conn, row["wallet_id"])
         return row
 
+    # ---------- Online (src/wallet_app/online.py): Razorpay is the proof, so nobody confirms ----------
+
+    async def add_online_payment(self, conn, wallet_id: int, amount: int, payment_id: str, by: Optional[str], note: str) -> Dict[str, Any]:
+        now = utcnow()
+        done = await conn.execute(payins.insert().values(
+            wallet_id=wallet_id, amount_paise=amount, utr=payment_id, method="ONLINE", state="CONFIRMED", note=note, requested_by=by or "online",
+            decided_by="Razorpay", decided_at=now, created_at=now))
+        payin = await self.recharge(done.inserted_primary_key[0], conn)
+        await self.ledger.add(wallet_id, "recharge", f"recharge:{payin['id']}", amount, by or "Razorpay", conn=conn, utr=payment_id, reason=note)
+        await self._mark_first(conn, wallet_id)
+        return payin
+
+    async def take_back_online(self, conn, payin_id: int, amount: int, key: str, reason: str, everything: bool) -> bool:
+        """Razorpay gave (part of) a payment back. False when staff had taken that recharge back already."""
+        payin = await self.recharge(payin_id, conn)
+        if payin["state"] != "CONFIRMED":
+            return False
+        await self.ledger.add(payin["wallet_id"], "recharge_reversed", key, -amount, "Razorpay", conn=conn, utr=payin["utr"], reason=reason)
+        if everything:
+            await conn.execute(update(payins).where(payins.c.id == payin_id).values(state="REVERSED", decided_by="Razorpay", decided_at=utcnow()))
+            await self._mark_first(conn, payin["wallet_id"])
+        return True
+
     async def list_recharges(self, state: Optional[str] = None, wallet_id: Optional[int] = None, limit: int = 100) -> List[Dict[str, Any]]:
-        query = select(recharges)
+        query = select(payins)
         if state:
-            query = query.where(recharges.c.state == state)
+            query = query.where(payins.c.state == state)
         if wallet_id:
-            query = query.where(recharges.c.wallet_id == wallet_id)
+            query = query.where(payins.c.wallet_id == wallet_id)
         # Waiting ones oldest first: the shop that has waited longest is served first.
-        order = recharges.c.id if state == "PENDING" else recharges.c.id.desc()
+        order = payins.c.id if state == "PENDING" else payins.c.id.desc()
         async with get_engine().connect() as conn:
             return [_row(r) for r in await conn.execute(query.order_by(order).limit(limit))]
 

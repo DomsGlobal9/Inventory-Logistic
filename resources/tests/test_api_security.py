@@ -152,6 +152,10 @@ async def run_tests():
 
     print("\n=== TEST 11: wallet money needs a money key; an ordinary key cannot add money ===")
     money, path = "m" * 40, "/api/v1/staff/money/wallets/1/recharges"
+    async with client(keyed(money_keys=[money])) as c:  # a boutique's wallet from the admin screen: the same rule
+        for other in ("/api/v1/staff/wallets", "/api/v1/staff/wallets/7/adjustments", "/api/v1/staff/wallets/7/enabled"):
+            assert (await c.post(other, headers={API_KEY_HEADER: KEY})).status_code == 403, other
+            assert (await c.post(other, headers={API_KEY_HEADER: money})).status_code != 403, other
     async with client(keyed(money_keys=[money])) as c:
         assert (await c.post(path)).status_code == 401
         r = await c.post(path, headers={API_KEY_HEADER: KEY})

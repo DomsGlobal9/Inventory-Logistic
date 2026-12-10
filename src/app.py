@@ -13,6 +13,7 @@ from src.core.db import close_engine, create_tables
 from src.inventory_app.inventory_client import inventory_http
 from src.inventory_app.worker import inventory_worker
 from src.boutique_app.worker import pickup_worker
+from src.wallet_app.razorpay_client import razorpay_client
 from src.wallet_app.worker import money_worker
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI):
     await postal_code_service.close()
     await shiprocket_http.close()
     await ithink_http.close()
+    await razorpay_client.close()
 
 
 def create_app() -> FastAPI:

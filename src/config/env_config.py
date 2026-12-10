@@ -41,6 +41,19 @@ class Settings(BaseSettings):
     # Shared secret Inventory signs parcel events with (their LOGISTICS_EVENTS_SECRET).
     INVENTORY_EVENTS_SECRET: SecretStr = SecretStr("")
 
+    # Razorpay: shops and boutiques recharge their shipping wallet (src/wallet_app), with ScaleEzy's own
+    # account. RAZORPAY_ENVIRONMENT (test / live) says which pair is used.
+    RAZORPAY_ENVIRONMENT: str = "test"
+    RAZORPAY_TEST_KEY_ID: str = ""
+    RAZORPAY_TEST_KEY_SECRET: SecretStr = SecretStr("")
+    RAZORPAY_PROD_KEY_ID: str = ""
+    RAZORPAY_PROD_KEY_SECRET: SecretStr = SecretStr("")
+    # The live server refuses test mode (test money would pay for real parcels), unless this is true.
+    RAZORPAY_ALLOW_TEST_RECHARGES: bool = False
+    # From the webhook set up in Razorpay's dashboard. Empty = the webhook is off; payments are
+    # then credited when Checkout reports back, or by the background check.
+    RAZORPAY_WEBHOOK_SECRET: SecretStr = SecretStr("")
+
     # Our own database (shops, parcels, events, updates). postgresql://... in production;
     # empty = a local SQLite file under resources/ (development only).
     DATABASE_URL: str = ""

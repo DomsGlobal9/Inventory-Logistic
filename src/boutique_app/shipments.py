@@ -37,7 +37,7 @@ from src.logistics_app.schemas import BookShipmentRequest, QuoteQuery, ShipmentA
 from src.wallet_app import issues, rules
 from src.wallet_app.booking_words import refused_for_balance
 from src.wallet_app.cod import cod_book
-from src.wallet_app.ledger import NotEnoughMoney, ledger
+from src.wallet_app.ledger import NotEnoughMoney, can_spend, ledger
 from src.wallet_app.money import rupees, to_paise
 from src.wallet_app.services import wallet_service
 
@@ -78,10 +78,11 @@ class ShipmentService:
             pickup_postcode=pickup["postcode"], delivery_postcode=query.delivery_postcode, weight=query.weight,
             length=query.length, breadth=query.breadth, height=query.height, cod=query.cod,
             declared_value=query.declared_value, mode=query.mode))
-        wallet, settings, margin = None, None, 0
+        wallet, settings, margin, brief = None, None, 0, {"wallet_enabled": False, "wallet_available": None}
         if await wallet_service.enforced(("boutique", boutique_id)):
             wallet, settings = await ledger.wallet_of(("boutique", boutique_id)), await rules.current()
             margin = await rules.margin_for(wallet["id"], settings)
+            brief = {"wallet_enabled": True, "wallet_available": can_spend(wallet, settings["auto_extra_limit_paise"]) / 100}
             if query.cod and not settings["cod_enabled"]:
                 # 400, not 409: on quotes the CRM reads 404 and 409 as "no pickup address".
                 raise ShipmentError(400, "Cash on delivery is not open yet: ask the customer to pay online")
@@ -113,7 +114,7 @@ class ShipmentService:
                 "delivery_postcode": query.delivery_postcode, "options": options,
                 "cheapest_quote_id": priced[0]["quote_id"] if priced else None,
                 "fastest_quote_id": min(timed, key=lambda o: o["estimated_delivery_days"])["quote_id"] if timed else None,
-                "partial": partial}
+                "partial": partial, **brief}
 
     # ================= Booking (charged) =================
 
@@ -188,8 +189,8 @@ class ShipmentService:
         try:
             return await ledger.hold(wallet["id"], ("shipment", request.order_number), price, settings["auto_extra_limit_paise"])
         except NotEnoughMoney as short:
-            raise ShipmentError(409, f"Add {rupees(short.short_by)} or more to your shipping wallet to send this parcel: it costs "
-                                     f"{rupees(short.price)}, and the wallet can spend {rupees(short.can_spend)}") from short
+            raise ShipmentError(402, f"Not enough money in the wallet: {rupees(short.price, True)} needed, {rupees(short.can_spend, True)} "
+                                     f"available. Add {rupees(short.short_by)} or more, then book again.") from short
 
     async def _refused(self, shipment: Dict[str, Any], why: str, left: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         """A clear no: the money is free again, and an order left at the partner is cancelled."""

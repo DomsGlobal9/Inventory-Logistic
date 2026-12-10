@@ -22,6 +22,8 @@ wallets = Table(
     Column("extra_limit_paise", BigInteger),       # None = automatic: 0, then the usual limit after a recharge
     Column("low_balance_paise", BigInteger),       # None = the usual line
     Column("enforced", Boolean),                   # None = follow the setting; else this wallet only
+    Column("enforced_by", String(200)),            # added later: see ADDED_COLUMNS in src/core/db.py
+    Column("enforced_at", When()),
     Column("first_recharge_at", When()),
     Column("cod_set_off_agreed_at", When()),       # the shop agreed that its debt is taken from COD money
     Column("cod_set_off_agreed_by", String(200)),
@@ -80,24 +82,57 @@ wallet_holds = Table(
           postgresql_where=text("state = 'HELD'"), sqlite_where=text("state = 'HELD'")),
 )
 
-# Money a shop says it paid us, until staff see it in the bank.
-wallet_recharges = Table(
-    "wallet_recharges", metadata,
+# Money paid into a wallet. By bank or UPI: the shop says so, and staff confirm it once they see it in the
+# bank. Online: confirmed by Razorpay (see razorpay_recharges).
+wallet_payins = Table(
+    "wallet_payins", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("wallet_id", Integer, ForeignKey("wallets.id"), nullable=False),
     Column("amount_paise", BigInteger, nullable=False),
     Column("utr", String(60), nullable=False),
-    Column("method", String(20), nullable=False),         # UPI / BANK / ONLINE
+    Column("method", String(20), nullable=False),         # UPI / BANK / ONLINE (utr = Razorpay's payment ID)
     Column("state", String(10), nullable=False),          # PENDING -> CONFIRMED (-> REVERSED) or REJECTED
     Column("note", Text),
     Column("requested_by", String(200), nullable=False),
     Column("decided_by", String(200)),
     Column("decided_at", When()),
     Column("created_at", When(), nullable=False),
-    Index("ix_wallet_recharges_state", "state", "id"),
+    Index("ix_wallet_payins_state", "state", "id"),
     # A bank reference counts once. One refused as mistyped can be entered again.
-    Index("uq_wallet_recharges_utr", "utr", unique=True,
+    Index("uq_wallet_payins_utr", "utr", unique=True,
           postgresql_where=text("state <> 'REJECTED'"), sqlite_where=text("state <> 'REJECTED'")),
+)
+
+# A recharge through Razorpay: one Razorpay order each. (Not called wallet_recharges: two versions of a
+# table with that name were on their way to the live database at the same time.)
+#   status: CREATED (waiting for payment) -> PAID (credited, once), or FAILED (Razorpay did not start it)
+#   credited_via: checkout (the browser reported back), webhook, or sync (we asked Razorpay)
+#   credited_paise: what went into the wallet. fee_paise is Razorpay's fee, GST (tax_paise) included.
+razorpay_recharges = Table(
+    "razorpay_recharges", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("wallet_id", Integer, ForeignKey("wallets.id"), nullable=False),
+    Column("owner_kind", String(10), nullable=False),     # who started it: shop / boutique
+    Column("owner_id", String(100), nullable=False),
+    Column("amount_paise", BigInteger, nullable=False),
+    Column("currency", String(3), nullable=False),
+    Column("mode", String(10), nullable=False),           # test / live: which Razorpay keys
+    Column("status", String(20), nullable=False),
+    Column("razorpay_order_id", String(40), unique=True),
+    Column("razorpay_payment_id", String(40), unique=True),
+    Column("credited_via", String(20)),
+    Column("message", Text),
+    Column("created_by", String(200)),
+    Column("fee_paise", BigInteger),
+    Column("tax_paise", BigInteger),
+    Column("credited_paise", BigInteger),
+    Column("taken_back_paise", BigInteger, nullable=False, default=0),  # refunded at Razorpay, or a lost dispute
+    Column("payin_id", Integer, ForeignKey("wallet_payins.id")),
+    Column("created_at", When(), nullable=False),
+    Column("updated_at", When(), nullable=False),
+    Column("paid_at", When()),
+    Index("ix_razorpay_recharges_wallet", "wallet_id", "id"),
+    Index("ix_razorpay_recharges_status", "status", "created_at"),
 )
 
 # Our margin, from a day on: for everyone (wallet_id empty) or one wallet. The newest started rule counts.

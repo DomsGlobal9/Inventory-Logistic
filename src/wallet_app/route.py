@@ -1,7 +1,8 @@
 """The shipping wallet's endpoints.
 
 /inventory/shops/{client_id}/wallet, /parcels, /shipping-price, /cod   for one shop (Inventory's server calls them)
-/boutiques/{boutique_id}/wallet                                        for one boutique (the CRM's server)
+/boutiques/{boutique_id}/wallet/bank-recharges, /weight-charges        for one boutique (the CRM's server)
+A boutique's wallet itself, and online recharges for both: src/wallet_app/boutique_route.py
 /staff/money/...                                                       ScaleEzy staff. Needs a key of its own
                                                                        (LOGISTICS_MONEY_KEYS): these add and take money.
 """
@@ -21,6 +22,7 @@ from src.wallet_app.balances import BANK, partner_accounts
 from src.wallet_app.cod import cod_book
 from src.wallet_app.ledger import Owner, ledger
 from src.wallet_app.money import to_paise
+from src.wallet_app.online import recharge_state
 from src.wallet_app.rules import WalletError
 from src.wallet_app.schemas import (
     BalanceIn, Because, ByRequest, ClaimPaid, CloseIssue, ConfirmRecharge, Correction, DecideBooking, DecideWeight, DisputeRequest, FailedDeliveryRequest,
@@ -42,7 +44,7 @@ staff = APIRouter(prefix="/staff/money", tags=["Staff: money"])
 actions = inventory_service.actions
 
 
-# ================= The same wallet page for a shop and a boutique =================
+# ================= The same for a shop and a boutique =================
 
 async def _wallet(owner: Owner) -> Dict[str, Any]:
     return await wallet_service.view(await ledger.wallet_of(owner))
@@ -57,22 +59,14 @@ async def _ask_recharge(owner: Owner, body: RechargeRequest) -> Dict[str, Any]:
 
 
 def _owner_pages(target: APIRouter, prefix: str, kind: str, path_type: Any) -> None:
-    """The wallet, its statement, recharges and weight charges, for one owner only."""
+    """Payments by bank or UPI, and weight charges, for one owner only."""
 
-    @target.get(prefix, response_model=WalletView, summary="The shipping wallet", name=f"{kind}_wallet")
-    async def wallet(owner_id: path_type):
-        return await call(_wallet((kind, owner_id)))
-
-    @target.get(f"{prefix}/entries", response_model=Statement, summary="The statement, newest first", name=f"{kind}_statement")
-    async def entries(owner_id: path_type, before: Before = None, limit: Limit = 50, ref_id: Optional[str] = None):
-        ref = (("parcel" if kind == "shop" else "shipment"), ref_id) if ref_id else None
-        return await call(wallet_service.statement(await _wallet_id((kind, owner_id)), before, limit, ref))
-
-    @target.get(f"{prefix}/recharges", response_model=List[RechargeView], summary="Recharges, newest first", name=f"{kind}_recharges")
+    @target.get(f"{prefix}/bank-recharges", response_model=List[RechargeView], summary="Every payment into the wallet, newest first",
+                name=f"{kind}_recharges")
     async def recharges(owner_id: path_type):
         return await call(wallet_service.list_recharges(wallet_id=await _wallet_id((kind, owner_id))))
 
-    @target.post(f"{prefix}/recharges", response_model=RechargeView, status_code=201, name=f"{kind}_ask_recharge",
+    @target.post(f"{prefix}/bank-recharges", response_model=RechargeView, status_code=201, name=f"{kind}_ask_recharge",
                  summary="\"I have paid\": waits until ScaleEzy sees the money in the bank")
     async def ask(owner_id: path_type, body: RechargeRequest):
         return await call(_ask_recharge((kind, owner_id), body))
@@ -89,6 +83,22 @@ def _owner_pages(target: APIRouter, prefix: str, kind: str, path_type: Any) -> N
 
 _owner_pages(shop, "/wallet", "shop", Annotated[str, Path(alias="client_id", min_length=1, max_length=100)])
 _owner_pages(boutique, "/wallet", "boutique", Annotated[str, Path(alias="boutique_id", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")])
+
+
+# ================= A shop's wallet =================
+
+@shop.get("/wallet", response_model=WalletView, summary="The shipping wallet")
+async def shop_wallet(client_id: ClientId):
+    async def read():
+        return {**await _wallet(("shop", client_id)), **recharge_state()}
+    return await call(read())
+
+
+@shop.get("/wallet/entries", response_model=Statement, summary="The statement, newest first")
+async def shop_statement(client_id: ClientId, before: Before = None, limit: Limit = 50, ref_id: Optional[str] = None):
+    async def read():
+        return await wallet_service.statement(await _wallet_id(("shop", client_id)), before, limit, ("parcel", ref_id) if ref_id else None)
+    return await call(read())
 
 
 # ================= A shop's parcels =================
@@ -198,6 +208,8 @@ async def change_wallet(wallet_id: int, body: WalletChange, background: Backgrou
     async def change():
         await wallet_service.wallet(wallet_id)
         values = {k: getattr(body, k) for k in body.model_fields_set if k in ("name", "enforced", "extra_limit_paise", "low_balance_paise")}
+        if "enforced" in values:
+            values.update(enforced_by=body.by, enforced_at=utcnow())
         if "cod_set_off_agreed" in body.model_fields_set:
             values.update(cod_set_off_agreed_at=utcnow() if body.cod_set_off_agreed else None, cod_set_off_agreed_by=body.by)
         return await wallet_service.view(await ledger.change_wallet(wallet_id, **values))

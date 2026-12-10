@@ -69,6 +69,7 @@ Details: [ADR-001](adr/ADR-001-multi-provider-logistics-layer.md).
 - [x] Wallet in booking for shops and boutiques; both waiting states; books by itself after a recharge
 - [x] Later charges: return, extra weight with disputes, refunds; nightly check of the books and the partners' bills
 - [x] COD cash per shop: expected, received, paid out
+- [x] Online recharges with Razorpay, for shops and boutiques (tried in Razorpay's test mode); one book for both
 - [ ] Screens: in Inventory and the Platform Console (the sales session)
 - [ ] Amounts confirmed by the owner, GST by the CA, one real parcel tried, then switched on shop by shop
 

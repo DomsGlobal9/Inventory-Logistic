@@ -6,7 +6,7 @@
   before, so local work and the offline tests are unaffected.
 - Inventory's parcel events (SIGNED_PATHS) are signed with their own secret and checked by
   the inventory app; they skip the key but are rate limited by caller address.
-- Wallet money (/staff/money/...) needs a key from LOGISTICS_MONEY_KEYS: the keys shops' and
+- Wallet money (/staff/money/..., /staff/wallets/...) needs a key from LOGISTICS_MONEY_KEYS: the keys shops' and
   boutiques' servers hold cannot add money to a wallet.
 - Limits per minute: every call per key; charged calls (booking) far lower per key; wrong
   keys per address, so a key cannot be guessed by trying many.
@@ -23,7 +23,7 @@ from typing import Optional
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from src.config.security_config import (
-    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
+    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIXES, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
     SecurityConfig, security_config,
 )
 from src.core.rate_limit import RateLimiter
@@ -130,7 +130,7 @@ class AccessGuard:
                                "no API key" if not presented else "unknown API key")
                 return _refuse(401, f"Missing or invalid API key. Send it in the {API_KEY_HEADER} header.")
             caller = key_id(presented)
-            if (path.rstrip("/") + "/").startswith(MONEY_PREFIX + "/") and not money:
+            if (path.rstrip("/") + "/").startswith(MONEY_PREFIXES) and not money:
                 logger.warning("Refused %s %s: %s may not move money", method, path, caller)
                 return _refuse(403, "This key may not use the staff money calls. They need a key from LOGISTICS_MONEY_KEYS.")
         else:
