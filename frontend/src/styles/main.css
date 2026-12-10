@@ -134,10 +134,10 @@ h1, h2 { margin: 0; line-height: 1.2; }
 }
 .settings-title { margin: 0; font-weight: 700; }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
-.segmented { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface-inset); border: 1px solid var(--border); }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 3px; gap: 2px; border-radius: 18px; background: var(--surface-inset); border: 1px solid var(--border); }
 .segment {
   display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-  padding: 5px 12px; border-radius: 999px; border: 0; background: transparent; color: var(--muted);
+  padding: 5px 12px; border-radius: 999px; border: 0; background: transparent; color: var(--muted); white-space: nowrap;
 }
 .segment:hover { color: var(--text); }
 .segment[aria-pressed='true'] { background: var(--selected-bg); color: var(--selected-fg); }
