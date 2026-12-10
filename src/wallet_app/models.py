@@ -72,6 +72,10 @@ wallet_charges = Table(
 # A recharge through Razorpay: one Razorpay order each.
 #   status: CREATED (waiting for payment) → PAID (credited, once).
 #   credited_via: checkout (the browser reported back), webhook, or sync (we asked Razorpay).
+#   amount_paise is what the boutique paid. Razorpay keeps its fee (GST included) out of it, so
+#   the wallet gets credited_paise = amount_paise - fee_paise; tax_paise is the GST part of the fee.
+#   The fee is the one Razorpay reports on the captured payment, never a rate of our own.
+#   The three were added later: see ADDED_COLUMNS in src/core/db.py.
 wallet_recharges = Table(
     "wallet_recharges", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
@@ -88,6 +92,9 @@ wallet_recharges = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("paid_at", DateTime(timezone=True)),
+    Column("fee_paise", BigInteger),
+    Column("tax_paise", BigInteger),
+    Column("credited_paise", BigInteger),
     Index("ix_wallet_recharges_boutique", "boutique_id", "id"),
     Index("ix_wallet_recharges_status", "status", "created_at"),
 )

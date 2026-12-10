@@ -48,7 +48,10 @@ export interface Transaction {
 export interface Recharge {
   id: number;
   boutique_id: string;
-  amount: number;
+  amount: number; // what was paid
+  fee: number | null; // Razorpay's fee, GST included (kept out of the payment)
+  tax: number | null; // the GST part of fee
+  credited: number | null; // what went into the wallet: amount - fee
   currency: string;
   mode: string;
   status: 'CREATED' | 'PAID' | 'FAILED';

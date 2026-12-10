@@ -43,6 +43,10 @@ class WalletMissing(Exception):
     """The boutique has no wallet row: nothing was changed (the transaction is rolled back)."""
 
 
+def _rupees(paise: int) -> str:
+    return f"₹{paise / 100:,.2f}"
+
+
 def _must(moved: Optional[Dict[str, Any]], boutique_id: str) -> Dict[str, Any]:
     if moved is None:
         raise WalletMissing(boutique_id)
@@ -247,23 +251,33 @@ class WalletRepository:
                 recharges.c.created_at >= created_after, recharges.c.created_at <= created_before)))
             return [_row(r) for r in rows]
 
-    async def credit_recharge(self, recharge_id: int, payment_id: str, via: str) -> bool:
-        """Mark a recharge PAID and add its amount to the wallet, once. False when it was credited
-        already (by Checkout, the webhook or the background check, whichever came first)."""
+    async def credit_recharge(self, recharge_id: int, payment_id: str, via: str, fee_paise: Optional[int] = None,
+                              tax_paise: Optional[int] = None, message: Optional[str] = None) -> bool:
+        """Mark a recharge PAID and add what reached us to the wallet, once: the amount paid less
+        Razorpay's fee (GST included). False when it was credited already (by Checkout, the
+        webhook or the background check, whichever came first). fee_paise None = Razorpay did not
+        say, and the whole amount is added."""
         now = utcnow()
         try:
             async with get_engine().begin() as conn:
+                recharge = (await conn.execute(select(recharges).where(recharges.c.id == recharge_id))).first()
+                if recharge is None:
+                    return False
+                fee = min(max(int(fee_paise or 0), 0), recharge.amount_paise)
+                credited = recharge.amount_paise - fee
                 result = await conn.execute(
                     update(recharges).where(and_(recharges.c.id == recharge_id, recharges.c.status != PAID))
                     .values(status=PAID, razorpay_payment_id=payment_id, credited_via=via, paid_at=now,
-                            message=None, updated_at=now))
+                            fee_paise=None if fee_paise is None else fee, tax_paise=tax_paise,
+                            credited_paise=credited, message=message, updated_at=now))
                 if result.rowcount != 1:
                     return False
-                recharge = (await conn.execute(select(recharges).where(recharges.c.id == recharge_id))).first()
-                amount = recharge.amount_paise
-                _must(await _apply(conn, recharge.boutique_id, RECHARGE, amount, amount, 0, recharge_id=recharge_id,
-                                   razorpay_payment_id=payment_id,
-                                   note=f"Recharge {recharge.id} (Razorpay {recharge.mode} payment {payment_id})"),
+                note = f"Recharge {recharge.id} (Razorpay {recharge.mode} payment {payment_id})"
+                if fee:
+                    note += (f": paid {_rupees(recharge.amount_paise)}, Razorpay fee {_rupees(fee)}"
+                             + (f" incl. GST {_rupees(tax_paise)}" if tax_paise else ""))
+                _must(await _apply(conn, recharge.boutique_id, RECHARGE, credited, credited, 0, recharge_id=recharge_id,
+                                   razorpay_payment_id=payment_id, note=note),
                       recharge.boutique_id)
         except IntegrityError:
             return False  # this payment was credited already

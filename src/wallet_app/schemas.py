@@ -54,7 +54,10 @@ class TransactionView(BaseModel):
 class RechargeView(BaseModel):
     id: int
     boutique_id: str
-    amount: float
+    amount: float = Field(..., description="What the boutique paid (₹)")
+    fee: Optional[float] = Field(None, description="Razorpay's fee, GST included (₹); kept out of the payment")
+    tax: Optional[float] = Field(None, description="The GST part of the fee (₹)")
+    credited: Optional[float] = Field(None, description="What went into the wallet: amount less fee (₹)")
     currency: str
     mode: str
     status: Literal["CREATED", "PAID", "FAILED"]

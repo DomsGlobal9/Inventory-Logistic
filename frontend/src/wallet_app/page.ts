@@ -53,12 +53,20 @@ function transactionsTable(rows: Transaction[]): HTMLElement {
   );
 }
 
+/** "₹488.20 added to the wallet (paid ₹500.00, Razorpay fee ₹11.80)". */
+function addedText(r: Recharge): string {
+  const added = `${rupees(r.credited ?? r.amount)} added to the wallet`;
+  return r.fee ? `${added} (paid ${rupees(r.amount)}, Razorpay fee ${rupees(r.fee)}).` : `${added}.`;
+}
+
 function rechargesTable(rows: Recharge[], onSync: (r: Recharge, b: HTMLButtonElement) => void): HTMLElement {
   const status = (r: Recharge) => badge(r.status === 'PAID' ? 'Paid' : r.status === 'FAILED' ? 'Failed' : 'Waiting', r.status === 'PAID' ? 'ok' : r.status === 'FAILED' ? 'off' : 'neutral');
   return table<Recharge>(
     [
       { label: 'Started', value: (r) => formatDate(r.created_at) },
-      { label: 'Amount', value: (r) => rupees(r.amount), align: 'right' },
+      { label: 'Paid', value: (r) => rupees(r.amount), align: 'right' },
+      { label: 'Razorpay fee', value: (r) => (r.fee === null ? '—' : rupees(r.fee)), align: 'right' },
+      { label: 'Added', value: (r) => (r.credited === null ? '—' : rupees(r.credited)), align: 'right' },
       { label: 'Status', value: status },
       { label: 'Credited by', value: (r) => dash(r.credited_via) },
       { label: 'Razorpay', value: (r) => [r.razorpay_payment_id ?? r.razorpay_order_id, r.mode === 'test' ? 'test' : null].filter(Boolean).join(' · ') || '—' },
@@ -106,7 +114,7 @@ function walletDetail(row: StaffWallet, onChanged: () => void): HTMLElement {
     void withBusy(b, async () => {
       try {
         const after = await syncRecharge(row.boutique_id, recharge.id);
-        say(after.status === 'PAID' ? alertBox('success', `Recharge of ${rupees(after.amount)} credited.`) : alertBox('info', after.message ?? 'Not paid yet.'));
+        say(after.status === 'PAID' ? alertBox('success', addedText(after)) : alertBox('info', after.message ?? 'Not paid yet.'));
         await reload();
       } catch (error) {
         say(errorBox(error));
@@ -139,7 +147,8 @@ function walletDetail(row: StaffWallet, onChanged: () => void): HTMLElement {
     const form = h(
       'form',
       { class: 'form-row' },
-      field('Recharge amount (₹)', h('input', { name: 'amount', type: 'number', min: 1, step: '0.01', required: true, placeholder: '500', inputmode: 'decimal' })),
+      field('Recharge amount (₹)', h('input', { name: 'amount', type: 'number', min: 1, step: '0.01', required: true, placeholder: '500', inputmode: 'decimal' }),
+        'Razorpay keeps its fee (about 2.36% with GST) out of the payment; the rest is added.'),
       submit,
     );
     form.addEventListener('submit', (event) => {
@@ -156,7 +165,7 @@ function walletDetail(row: StaffWallet, onChanged: () => void): HTMLElement {
         try {
           const paid = await payWithCheckout(started.checkout, { name: row.boutique_name });
           const after = await verifyRecharge(row.boutique_id, started.recharge.id, paid);
-          say(after.status === 'PAID' ? alertBox('success', `${rupees(after.amount)} added to the wallet.`) : alertBox('warning', after.message ?? 'Paid, waiting for Razorpay to confirm.'));
+          say(after.status === 'PAID' ? alertBox('success', addedText(after)) : alertBox('warning', after.message ?? 'Paid, waiting for Razorpay to confirm.'));
           form.reset();
         } catch (error) {
           say(error instanceof CheckoutClosed ? alertBox('info', `${error.message} If you did pay, press Check on the recharge.`) : errorBox(error, 'The recharge was not completed'));

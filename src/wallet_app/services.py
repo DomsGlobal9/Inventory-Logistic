@@ -13,13 +13,15 @@ is an ADJUSTMENT by staff. A wallet that is not enabled changes nothing: booking
 Recharges: a Razorpay order per recharge; the money is added once, by whichever reports the
 captured payment first: Checkout's handler (signature checked, then the payment fetched from
 Razorpay), the webhook (signature checked), or the background check of waiting recharges.
+Razorpay keeps its fee (GST included) out of each payment, so the wallet gets what reaches us:
+the amount paid less the fee Razorpay reports on the payment.
 Only Razorpay test mode is used for now (see src/config/wallet_config.py).
 """
 import json
 import logging
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from src.boutique_app.shipment_schemas import BOOKED, CANCELLED, FAILED, JOURNEY, NOT_BOOKED
 from src.config.wallet_config import (
     CHECKOUT_DESCRIPTION, CHECKOUT_NAME, CURRENCY, MIN_RECHARGE_PAISE, RECEIPT_PREFIX, RECHARGE_SYNC_MAX_AGE_HOURS,
@@ -274,8 +276,11 @@ class WalletService:
                 recharge["id"], "Razorpay's payment does not match this recharge (order or amount): ask Scaleezy.")
         status = payment.get("status")
         if status == "captured":
-            if await self.repository.credit_recharge(recharge["id"], str(payment["id"]), via):
-                logger.info("Recharge %s credited (%s paise, via %s)", recharge["id"], recharge["amount_paise"], via)
+            fee, tax = await self._fee(payment)
+            message = None if fee is not None else "Razorpay did not report its fee, so the whole amount was added."
+            if await self.repository.credit_recharge(recharge["id"], str(payment["id"]), via, fee, tax, message):
+                logger.info("Recharge %s credited (%s paise paid, Razorpay fee %s, via %s)", recharge["id"],
+                            recharge["amount_paise"], fee, via)
             return await self.repository.get_recharge(recharge["id"])
         if status == "authorized":
             return await self.repository.note_recharge(
@@ -284,6 +289,20 @@ class WalletService:
             reason = payment.get("error_description") or "no reason given"
             return await self.repository.note_recharge(recharge["id"], f"The payment failed: {reason}. Try again.")
         return await self.repository.note_recharge(recharge["id"], f"Payment is {status or 'unknown'} at Razorpay.")
+
+    async def _fee(self, payment: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+        """Razorpay's fee on a captured payment and its GST part, in paise, as Razorpay reports them
+        (`fee` includes the GST). Asked again once when the payment at hand does not carry it."""
+        if payment.get("fee") is None:
+            try:
+                payment = await self.razorpay.fetch_payment(self._keys(), str(payment["id"]))
+            except (RazorpayError, WalletError) as exc:
+                logger.warning("Payment %s: Razorpay's fee could not be fetched: %s", payment.get("id"), exc)
+        fee, tax = payment.get("fee"), payment.get("tax")
+        if fee is None:
+            logger.error("Payment %s: Razorpay reported no fee; the whole amount is credited", payment.get("id"))
+            return None, None
+        return int(fee), (None if tax is None else int(tax))
 
     async def webhook(self, body: bytes, signature: str) -> Dict[str, Any]:
         secret = webhook_secret()

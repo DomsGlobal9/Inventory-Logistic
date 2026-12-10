@@ -54,11 +54,12 @@ class FakeRazorpay:
         self.orders[order_id] = {"id": order_id, "amount": amount, "currency": currency, "receipt": receipt, "notes": notes}
         return self.orders[order_id]
 
-    def pay(self, order_id, status="captured", amount=None):
+    def pay(self, order_id, status="captured", amount=None, fee=None, tax=None):
+        """fee/tax in paise as Razorpay reports them (fee includes GST); None = not reported."""
         payment_id = f"pay_TEST{len(self.payments) + 1:06d}"
         self.payments[payment_id] = {"id": payment_id, "order_id": order_id, "currency": "INR", "status": status,
                                      "amount": self.orders[order_id]["amount"] if amount is None else amount,
-                                     "created_at": len(self.payments) + 1}
+                                     "fee": fee, "tax": tax, "created_at": len(self.payments) + 1}
         return self.payments[payment_id]
 
     async def fetch_payment(self, keys, payment_id):
@@ -346,6 +347,32 @@ async def run_tests():
             await c.put(f"{API}/staff/wallets/7/enabled", json={"enabled": False, "by": "staff"})
             r = await book("W-8")
             assert r.status_code == 201 and (await wallet())["available"] == 140 and await kinds(number="W-8") == []
+            assert (await c.get(f"{API}/staff/wallets/check")).json()["ok"] is True
+            print("OK")
+
+            print("\n=== TEST 16: Razorpay's fee stays with Razorpay: the wallet gets the rest ===")
+            # ₹500 by net banking: 2% fee ₹10 + 18% GST ₹1.80, as Razorpay test mode reports it.
+            started = await recharge(500)
+            payment = rzp.pay(started["checkout"]["order_id"], fee=1180, tax=180)
+            r = (await verify(started, payment)).json()
+            assert r["status"] == "PAID" and r["amount"] == 500 and r["fee"] == 11.8 and r["tax"] == 1.8, r
+            assert r["credited"] == 488.2 and r["message"] is None
+            assert (await wallet())["available"] == 628.2  # 140 + 488.20
+            row = (await c.get(f"{API}/boutiques/7/wallet/transactions")).json()[0]
+            assert row["kind"] == "RECHARGE" and row["amount"] == 488.2 and row["available_change"] == 488.2
+            assert "paid ₹500.00, Razorpay fee ₹11.80 incl. GST ₹1.80" in row["note"], row["note"]
+            # The webhook's payment carries no fee: Razorpay is asked for it.
+            started = await recharge(100)
+            payment = rzp.pay(started["checkout"]["order_id"], fee=236, tax=36)
+            body, sig = webhook("payment.captured", {**payment, "fee": None, "tax": None})
+            assert (await c.post(f"{API}/razorpay/webhook", content=body, headers={"X-Razorpay-Signature": sig})).json()["handled"]
+            r = (await c.get(f"{API}/boutiques/7/wallet/recharges")).json()[0]
+            assert r["credited_via"] == "webhook" and r["fee"] == 2.36 and r["credited"] == 97.64, r
+            # Never reported at all: the whole amount is added, and the recharge says why.
+            started = await recharge(50)
+            r = (await verify(started, rzp.pay(started["checkout"]["order_id"]))).json()
+            assert r["fee"] is None and r["credited"] == 50 and "did not report its fee" in r["message"]
+            assert (await wallet())["available"] == 775.84  # 628.20 + 97.64 + 50
             assert (await c.get(f"{API}/staff/wallets/check")).json()["ok"] is True
             print("OK")
     finally:

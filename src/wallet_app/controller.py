@@ -25,7 +25,9 @@ def transaction_view(row: Dict[str, Any]) -> TransactionView:
 
 def recharge_view(row: Dict[str, Any]) -> RechargeView:
     return RechargeView(**{k: v for k, v in row.items() if k in RechargeView.model_fields},
-                        amount=to_rupees(row["amount_paise"]))
+                        amount=to_rupees(row["amount_paise"]),
+                        **{name: None if row.get(f"{name}_paise") is None else to_rupees(row[f"{name}_paise"])
+                           for name in ("fee", "tax", "credited")})
 
 
 class WalletController:
