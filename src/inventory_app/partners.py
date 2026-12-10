@@ -18,11 +18,14 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def describe_error(exc: Exception) -> str:
-    """One readable line from any partner error (HTTPException details can be dicts)."""
+    """One readable line from any partner error (HTTPException details can be dicts), with the fields
+    the partner says are wrong: "Oops! Invalid Data." alone helps nobody."""
     if isinstance(exc, HTTPException):
         detail = exc.detail
         if isinstance(detail, dict):
-            detail = detail.get("message") or detail
+            errors = detail.get("errors")
+            fields = "; ".join(" ".join(map(str, e)) if isinstance(e, list) else str(e) for e in errors.values()) if isinstance(errors, dict) else ""
+            detail = " ".join(str(part) for part in (detail.get("message"), fields) if part) or detail
         return str(detail)
     return getattr(exc, "message", None) or str(exc) or exc.__class__.__name__
 
@@ -33,6 +36,11 @@ _PARTNER_WORDS = re.compile(r"\b(shiprocket|ithink(\s*logistics)?)\b", re.IGNORE
 def neutral(text: Optional[str]) -> str:
     """A partner's message, with no partner named in it (shops and boutiques do not deal with them)."""
     return _PARTNER_WORDS.sub("the courier partner", str(text or "")).strip()
+
+
+def names_a_partner(text: Optional[str]) -> bool:
+    """For links too, where the name is part of an address (shiprocket.co, ithinklogistics.co.in)."""
+    return any(word in str(text or "").lower() for word in ("shiprocket", "ithink"))
 
 
 # ---------- After booking: pickup and label ----------

@@ -143,7 +143,7 @@ class ShopParcel(BaseModel):
     message: Optional[str] = Field(None, description="What is wrong or awaited, in plain words")
     courier_name: Optional[str] = None
     awb: Optional[str] = None
-    tracking_url: Optional[str] = None
+    tracking_url: Optional[str] = Field(None, description="Empty when the link names a courier partner: show the timeline instead")
     price_paise: Optional[int] = None
     return_price_paise: Optional[int] = None
     paid: bool = False

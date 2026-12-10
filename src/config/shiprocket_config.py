@@ -8,6 +8,9 @@ SHIPROCKET_TOKEN_REFRESH_MARGIN_HOURS = 24
 
 SHIPROCKET_TIMEOUT_SECONDS = 30.0
 SHIPROCKET_CONNECT_TIMEOUT_SECONDS = 10.0
+# Shiprocket refused our email and password: not tried again by itself for this long, so that quotes and
+# the balance check cannot get the account locked. A new password means a restart, which tries at once.
+SHIPROCKET_REFUSED_LOGIN_WAIT_SECONDS = 6 * 60 * 60
 
 
 class ShiprocketEndpoints:

@@ -62,6 +62,7 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 | No answer, and it did not book | Believed after 5 minutes, then sent again under a new number. After 3 such tries a person looks |
 | The partner cannot be asked for an hour | Staff look in the partner's panel and say which it is |
 | The server stops in the middle | Same check after the restart. Never sent twice |
+| A partner answers something odd, or lists wrong fields | Its own words are kept, and staff read them |
 | Two shops with the same dispatch number | Each booking has a number of its own, so they can never be mixed up |
 | No courier serves the PIN | Nothing set aside, nothing charged |
 
@@ -75,6 +76,7 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 | Still waiting after 24 hours | The money is free again; the shop may unpack or keep waiting |
 | The only courier left costs over ₹30 more | Staff approve the extra, or it waits |
 | Our balance is under 3 days (1 day) of spending | Staff are warned (urgently) |
+| A partner refuses our login | Staff are told. The other partner carries on. The refused password is tried again only after 6 hours, a restart, or *log in* on the admin screen, so the account is not locked |
 
 **After booking**
 
@@ -133,6 +135,7 @@ Answers never name a partner and never show our cost, so they can be shown as th
 | COD | `GET S/cod`: totals, and each parcel still waited for, with `late` |
 
 An error is `{"detail": "a sentence for the shop"}` (409 = not possible now, 404 = not this shop's, 422 = a wrong field).
+`tracking_url` is empty when the link is a partner's own page (its address names the partner): show the `timeline`.
 `message` changes while a parcel waits, so read it again instead of keeping it. Inventory is **not** told about the waiting
 states through its updates (it accepts only courier statuses): the screens read them here. A parcel cancelled before
 booking does send `CANCELLED`.
@@ -188,7 +191,11 @@ Starting values are in `src/config/wallet_config.py`. **The owner has not confir
 4. **Type in the iThink and bank balances** (`/accounts`), so the warnings and the safety check mean something.
 5. **Check with one real parcel, with the owner's yes:** that both partners find an order by our number (`_find`), and the exact
    words for "not enough balance" (`NO_BALANCE_WORDS`; today's are a guess, and a miss only means `NEEDS_ATTENTION`).
-6. Written permission from both partners to ship for many shops on one account, and the CA's answers.
+6. **The first nights' "bill differs" lines:** if every parcel differs by about 18%, the partners' quotes have no GST in them and
+   their bills do. That answers the GST question above.
+7. **`RATE_LIMIT_PER_MINUTE`** is 120 calls per key. Inventory's server sends every shop's screens with one key: raise it before
+   the screens go live.
+8. Written permission from both partners to ship for many shops on one account, and the CA's answers.
 
 ## 8. Not built
 
@@ -212,6 +219,7 @@ Starting values are in `src/config/wallet_config.py`. **The owner has not confir
 | `src/boutique_app/shipments.py` | The same wallet for boutiques |
 
 ```bash
+python resources/tests/test_real_connectors.py    # the real Shiprocket and iThink code, with only the internet faked
 python resources/tests/test_shipping_wallet.py
 # and on a throwaway Postgres, which also runs the "same moment" tests (its tables are dropped):
 WALLET_TEST_DATABASE_URL=postgresql://... python resources/tests/test_shipping_wallet.py

@@ -36,6 +36,7 @@ from src.inventory_app.models import parcels as parcels_table
 from src.inventory_app.services import inventory_service
 from src.logistics_app.schemas import ProviderResult, Quote
 from src.main import app
+from src.shiprocket_app.shiprocket_client import ShiprocketAPIError
 from src.wallet_app import nightly
 from src.wallet_app.balances import partner_accounts
 from src.wallet_app.booking_words import refused_for_balance
@@ -888,6 +889,28 @@ async def _(w):
         assert [i for i in await w.issues("partner-low") if "iThink" in i["message"]] == []
         await w.send(shop, "ke-2")
         assert {r["account"]: r["balance_paise"] for r in await w.get("/staff/money/accounts")}["ithink"] == 500500 - 4200  # what we book is taken off
+    finally:
+        partner_accounts.read = real
+
+
+@case("Shiprocket refuses our login: staff are told once, and the line closes when it works again")
+async def _(w):
+    async def refused(provider):
+        if provider == "shiprocket":
+            raise ShiprocketAPIError(403, "Invalid email and password combination")
+
+    async def works(provider):
+        return 100000 if provider == "shiprocket" else None
+    real = partner_accounts.read
+    try:
+        partner_accounts.read = refused
+        for _ in range(2):
+            await partner_accounts.read_all()
+        told = await w.issues("partner-login")
+        assert len(told) == 1 and told[0]["severity"] == "urgent" and "Shiprocket refuses our login" in told[0]["message"], told
+        partner_accounts.read = works
+        await partner_accounts.read_all()
+        assert await w.issues("partner-login") == []
     finally:
         partner_accounts.read = real
 

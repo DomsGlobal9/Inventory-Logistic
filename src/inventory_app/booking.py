@@ -121,7 +121,9 @@ class ParcelBooking:
         prepared, pickup = await self._prepared(parcel)
         self._cod_allowed(parcel, settings)
         if sum(a["state"] == "NOT_FOUND" for a in tried) >= MAX_LOST_TRIES:
-            raise ParcelProblem(f"Sent {MAX_LOST_TRIES} times, and the partner never got it", shop=NOT_ANSWERING)
+            answer = next((a["message"] for a in reversed(tried) if a["message"]), None)
+            raise ParcelProblem(f"Sent {MAX_LOST_TRIES} times, and the partner has no such order."
+                                + (f" It answered: {answer}" if answer else ""), shop=NOT_ANSWERING)
         options = await self._options(prepared, pickup)
         hold = await self._hold(parcel, booking, options[0], settings, accept_price)
 
@@ -243,7 +245,8 @@ class ParcelBooking:
         try:
             answer = await asyncio.wait_for(self.service.logistics.book(request), BOOK_TIMEOUT_SECONDS)
         except HTTPException as exc:
-            if exc.status_code >= 500:  # the partner fell over, or could not be reached
+            if exc.status_code >= 500:  # the partner fell over, could not be reached, or answered something odd
+                await self.repository.note_attempt(attempt["id"], describe_error(exc))
                 raise Unclear(f"{quote.provider}: {describe_error(exc)}") from exc
             message, left = describe_error(exc), getattr(exc, "left_behind", None) or {}
         except Exception as exc:
@@ -395,10 +398,11 @@ class ParcelBooking:
         if attempt["created_at"] > utcnow() - timedelta(seconds=NOT_FOUND_AFTER_SECONDS):
             raise Unclear(f"{provider} does not show {number} {'with a courier ' if found else ''}yet")
         if not found:
-            return await self.repository.settle_attempt(attempt["id"], "NOT_FOUND", message="Never reached the partner")
+            return await self.repository.settle_attempt(attempt["id"], "NOT_FOUND")
         if not found.get("provider_order_id"):
             raise Unclear(f"{provider} has {number} without a tracking number")  # a person decides, after the alert
-        attempt = await self.repository.settle_attempt(attempt["id"], "LEFTOVER", provider_order_id=str(found["provider_order_id"]),
+        # No message: the courier never refused, so once this is cancelled the same partner may be asked again.
+        attempt = await self.repository.settle_attempt(attempt["id"], "LEFTOVER", message=None, provider_order_id=str(found["provider_order_id"]),
                                                        shipment_id=str(found["shipment_id"]) if found.get("shipment_id") else None)
         return await self._cancel_leftover(attempt, "NOT_FOUND")
 

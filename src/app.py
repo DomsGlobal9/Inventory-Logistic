@@ -70,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(main_router)
     _document_api_key(app)
 
+    @app.head("/", include_in_schema=False)  # how Render asks whether we are up
     @app.get("/")
     async def root():
         return {

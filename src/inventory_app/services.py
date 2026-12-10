@@ -24,9 +24,10 @@ from typing import Any, Dict, List, Optional
 from src.config.env_config import settings
 from src.core.db import get_engine
 from src.config.inventory_config import (
-    INVENTORY_EVENTS_MAX_SKEW_SECONDS, MAX_PRODUCTS_PER_PAGE, MAX_SKUS_PER_CALL, TRACKING_SYNC_SECONDS, UPDATE_MAX_ATTEMPTS,
+    INVENTORY_EVENTS_MAX_SKEW_SECONDS, MAX_PRODUCTS_PER_PAGE, MAX_SKUS_PER_CALL, TRACKING_MAX_BATCHES, TRACKING_SYNC_SECONDS, UPDATE_MAX_ATTEMPTS,
     UPDATE_RETRY_BASE_SECONDS, UPDATE_RETRY_MAX_SECONDS, InventoryEndpoints,
 )
+from src.config.logistics_config import ENABLED_PROVIDERS
 from src.inventory_app import partners
 from src.inventory_app.booking import BOOK_AGAIN, BOOKING, READY, ParcelBooking
 from src.inventory_app.inventory_client import (
@@ -184,10 +185,22 @@ class InventoryService:
 
     # ================= Tracking =================
 
-    async def sync_tracking(self) -> Dict[str, int]:
+    async def track_all(self) -> None:
+        """Every parcel that is due, 50 at a time, each partner on its own: one that does not answer leaves
+        its parcels due, and must not hold up the other's."""
+        for provider in ENABLED_PROVIDERS:
+            for _ in range(TRACKING_MAX_BATCHES):
+                due = await self.repository.count_to_track(provider)
+                if not due:
+                    break
+                await self.sync_tracking(provider)
+                if await self.repository.count_to_track(provider) >= due:
+                    break
+
+    async def sync_tracking(self, provider: Optional[str] = None) -> Dict[str, int]:
         """Ask the partners where booked parcels are and tell Inventory about every change (section 4)."""
         now = utcnow()
-        todo = await self.repository.parcels_to_track(now - timedelta(seconds=TRACKING_SYNC_SECONDS))
+        todo = await self.repository.parcels_to_track(now - timedelta(seconds=TRACKING_SYNC_SECONDS), provider=provider)
 
         changed = 0
         by_provider: Dict[str, List[Dict[str, Any]]] = {}
@@ -354,7 +367,7 @@ class InventoryService:
             logger.exception("Booking waiting parcels failed")
         if track:
             try:
-                await self.sync_tracking()
+                await self.track_all()
             except Exception:
                 logger.exception("Tracking sync failed")
 

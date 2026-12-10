@@ -10,7 +10,7 @@ from src.inventory_app.booking import (
     WAITING_FOR_SCALEEZY,
 )
 from src.inventory_app.parcel_mapper import customer_pincode, read_payload
-from src.inventory_app.partners import describe_error, neutral
+from src.inventory_app.partners import describe_error, names_a_partner, neutral
 from src.inventory_app.repository import utcnow
 from src.inventory_app.schemas import FINAL_STATUSES
 from src.logistics_app.schemas import QuoteQuery
@@ -102,7 +102,9 @@ class ParcelActions:
         since = booking.get("waiting_since")
         return {
             **{k: parcel.get(k) for k in ("parcel_id", "order_number", "dispatch_number", "state", "status", "status_at", "courier_name", "awb",
-                                          "tracking_url", "received_at", "booked_at")},
+                                          "received_at", "booked_at")},
+            # The partners' own tracking pages carry their name in the address; the timeline says the same without it.
+            "tracking_url": None if names_a_partner(parcel.get("tracking_url")) else parcel.get("tracking_url"),
             "message": message, "price_paise": price.get("price_paise"), "return_price_paise": price.get("return_paise"),
             "paid": bool(hold and hold["state"] == "CHARGED"), "refunded_paise": hold["refunded_paise"] if hold else 0,
             "cod_paise": booking.get("cod_paise") or 0, "waiting_since": since,

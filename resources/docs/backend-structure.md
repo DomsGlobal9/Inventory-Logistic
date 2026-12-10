@@ -204,6 +204,7 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `tests/test_logistics_quotes.py`, `test_logistics_booking.py` | The partner layer |
 | `tests/test_inventory_integration.py` | Inventory integration, offline |
 | `tests/test_shipping_wallet.py` | The wallet and safe booking: one test per case, offline |
+| `tests/test_real_connectors.py` | Booking through the real Shiprocket and iThink code; only the internet is faked |
 | `tests/test_postal_code.py` | Pincode lookup |
 
 ## What is actually wrong

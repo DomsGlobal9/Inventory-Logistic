@@ -62,13 +62,6 @@ def _field(obj: Any, name: str) -> Any:
     return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
 
 
-def _detail(exc: HTTPException) -> str:
-    detail = exc.detail
-    if isinstance(detail, dict):
-        detail = detail.get("message") or detail.get("detail") or detail
-    return str(detail)
-
-
 class ShipmentService:
     def __init__(self, repository: Optional[ShipmentRepository] = None, boutiques: Optional[BoutiqueService] = None,
                  partners: Optional[ShipmentPartners] = None):
@@ -164,9 +157,9 @@ class ShipmentService:
         except HTTPException as exc:
             if exc.status_code < 500:
                 # Refused on its input: nothing was booked or charged.
-                shipment = await self._refused(shipment, _detail(exc), getattr(exc, "left_behind", None))
+                shipment = await self._refused(shipment, describe_error(exc), getattr(exc, "left_behind", None))
                 raise ShipmentError(400, shipment["message"], shipment) from exc
-            shipment = await self._unknown(shipment, _detail(exc))
+            shipment = await self._unknown(shipment, describe_error(exc))
             raise ShipmentError(502, shipment["message"], shipment) from exc
         except Exception as exc:  # the line dropped, a timeout: it may have gone through
             shipment = await self._unknown(shipment, describe_error(exc))

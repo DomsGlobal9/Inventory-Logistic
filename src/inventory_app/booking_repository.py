@@ -84,6 +84,11 @@ class BookingRepository:
             await conn.execute(update(attempts).where(attempts.c.id == attempt_id).values(state=state, settled_at=utcnow(), **values))
             return _row((await conn.execute(select(attempts).where(attempts.c.id == attempt_id))).first())
 
+    async def note_attempt(self, attempt_id: int, message: str) -> None:
+        """What the partner said, while it is still not clear what it did."""
+        async with get_engine().begin() as conn:
+            await conn.execute(update(attempts).where(attempts.c.id == attempt_id).values(message=message))
+
     async def attempts_of(self, parcel_id: str) -> List[Dict[str, Any]]:
         async with get_engine().connect() as conn:
             return [_row(r) for r in await conn.execute(select(attempts).where(attempts.c.parcel_id == parcel_id).order_by(attempts.c.id))]

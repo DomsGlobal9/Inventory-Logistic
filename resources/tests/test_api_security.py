@@ -179,6 +179,8 @@ async def run_tests():
     assert spec["paths"]["/api/v1/logistics/shipments"]["post"]["security"] == [{"ApiKey": []}]
     assert "security" not in spec["paths"]["/api/v1/inventory/events"]["post"]
     assert any(m.cls is AccessGuard for m in app.user_middleware)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        assert (await c.head("/")).status_code == 200 and (await c.get("/")).json()["status"] == "ok"
     print("OK")
 
     print("\n>>> ALL TESTS PASSED SUCCESSFULLY! <<<")

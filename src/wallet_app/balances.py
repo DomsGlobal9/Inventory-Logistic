@@ -92,8 +92,12 @@ class Balances:
                 balance = await self.read(provider)
             except Exception as exc:
                 logger.warning("Reading the %s balance failed: %s", provider, describe_error(exc))
+                if getattr(exc, "status_code", None) in (400, 401, 403):
+                    await issues.open_issue("partner-login", f"partner-login:{provider}", f"{NAMES[provider]} refuses our login "
+                                            f"({describe_error(exc)}). No parcel can go with it until the login on the server is put right.", "urgent")
                 continue
             if balance is not None:
+                await issues.close_issue(f"partner-login:{provider}", note="The login works again")
                 await self.record(provider, balance, "system", source="PARTNER")
         await self.warn()
 
