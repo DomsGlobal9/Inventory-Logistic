@@ -9,10 +9,6 @@ export const STATE_WORDS: Record<ParcelState, string> = {
   BOOKING: 'Booking…',
   BOOKED: 'Booked',
   NEEDS_ATTENTION: 'Needs attention',
-  UNKNOWN: 'Checking with the partner',
-  WAITING_FOR_MONEY: 'Waiting for the shop\'s money',
-  WAITING_FOR_SCALEEZY: 'Waiting for our recharge',
-  CANCELLED: 'Cancelled',
 };
 
 export const STATUS_WORDS: Record<ParcelStatus, string> = {

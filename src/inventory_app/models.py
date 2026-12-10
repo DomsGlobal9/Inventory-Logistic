@@ -44,7 +44,7 @@ events = Table(
 )
 
 # A packed parcel and how far we have taken it.
-#   state: READY (waiting to be booked) → BOOKING → BOOKED, or one of the waits in services.py (see `problem`).
+#   state: READY (waiting to be booked) → BOOKING → BOOKED, or NEEDS_ATTENTION (see `problem`).
 #   status: the last status we reported to Inventory (BOOKED, IN_TRANSIT, DELIVERED, ...).
 parcels = Table(
     "inventory_parcels", metadata,

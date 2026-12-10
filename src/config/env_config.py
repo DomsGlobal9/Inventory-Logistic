@@ -50,9 +50,6 @@ class Settings(BaseSettings):
     # downtime. Each at least 32 characters. Empty = no check, which is refused in
     # production (ENVIRONMENT=production, or running on Render).
     LOGISTICS_API_KEYS: SecretStr = SecretStr("")
-    # Keys that may also use /staff/money/... (they add and take wallet money). Give one to the
-    # Platform Console's server only. Empty = those calls are refused wherever keys are required.
-    LOGISTICS_MONEY_KEYS: SecretStr = SecretStr("")
     ENVIRONMENT: str = ""
     # Browser origins allowed to call the API (the admin screen). Comma-separated.
     CORS_ORIGINS: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5175,http://localhost:5175"

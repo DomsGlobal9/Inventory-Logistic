@@ -203,9 +203,7 @@ async def run_tests():
             assert req.provider == "shiprocket" and req.courier_id == "10", (req.provider, req.courier_id)
             assert req.customer.phone == "9848011122" and req.customer.email == "meena@example.com"
             assert req.customer.pincode == "520001" and req.customer.state == "Andhra Pradesh", req.customer
-            assert req.payment == "cod" and req.discount == 0
-            # The partner gets our own number: dispatch numbers start again in every shop, on one shared account.
-            assert req.order_number.startswith("DSP-p1-") and len(req.order_number) == len("DSP-p1-") + 8
+            assert req.payment == "cod" and req.discount == 0 and req.order_number == "DSP-p1"
             assert req.weight == 0.72 and req.pickup.shiprocket_location == "Primary"
             assert body["awb"] == "1234567890" and body["label_url"] == "https://labels.test/777.pdf" and body["rate"] == 55
             call = fake_inventory.calls[-1]

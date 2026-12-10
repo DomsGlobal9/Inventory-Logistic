@@ -27,7 +27,6 @@ class Quote(BaseModel):
     rate: Optional[float] = Field(None, description="Total charge in ₹")
     freight_charge: Optional[float] = None
     cod_charges: Optional[float] = None
-    rto_charges: Optional[float] = Field(None, description="₹ if it comes back undelivered, when the provider says")
     estimated_delivery_days: Optional[int] = None
     etd: Optional[str] = Field(None, description="Estimated delivery date as the provider gives it")
     mode: Optional[str] = None

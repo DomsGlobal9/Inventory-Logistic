@@ -1,7 +1,6 @@
 // Mirrors src/inventory_app/schemas.py (backend).
 
-export type ParcelState =
-  | 'READY' | 'BOOKING' | 'BOOKED' | 'NEEDS_ATTENTION' | 'UNKNOWN' | 'WAITING_FOR_MONEY' | 'WAITING_FOR_SCALEEZY' | 'CANCELLED';
+export type ParcelState = 'READY' | 'BOOKING' | 'BOOKED' | 'NEEDS_ATTENTION';
 
 export const PARCEL_STATUSES = [
   'BOOKED', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'FAILED_ATTEMPT',
