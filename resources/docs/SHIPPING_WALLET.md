@@ -61,6 +61,12 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 | Paid twice for one recharge | Added once; staff are told to refund the second one |
 | A forged result, another shop's recharge, a wrong amount | Refused; nothing is added |
 | Refunded in Razorpay's dashboard, whole or in parts | Taken back once each, never more than was added. The wallet may go below ₹0 |
+| Refunded, in part or whole, before we had added it | Only what is left is added. A refund still "pending" at Razorpay is taken once it is done |
+| Refunded in part, then staff press reverse | Only the rest is taken |
+| Refunded after the money was spent | The wallet goes below ₹0; new parcels wait until it is recharged |
+| The bank only holds the money ("authorized") | Nothing is added until Razorpay has taken it |
+| Paid after more than 48 hours | Added by Razorpay's message, or when someone presses *Check* |
+| Its number typed in as a bank payment | Refused: it is added by itself |
 | A disputed payment | Staff are told. Lost: taken back. Won: nothing |
 | Test keys on the live server | Refused: test money must not pay for real parcels |
 

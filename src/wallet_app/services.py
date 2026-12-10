@@ -15,7 +15,7 @@ from src.inventory_app.repository import _row, utcnow
 from src.wallet_app import issues, rules
 from src.wallet_app.cod import cod_book
 from src.wallet_app.ledger import Ledger, Owner, Ref, can_spend, ledger, limit_of, transaction
-from src.wallet_app.models import wallet_payins as payins, wallets, weight_charges as weights
+from src.wallet_app.models import razorpay_recharges, wallet_payins as payins, wallets, weight_charges as weights
 from src.wallet_app.money import rupees
 from src.wallet_app.rules import WalletError
 
@@ -86,7 +86,9 @@ class WalletService:
             return await self._save_recharge(conn, wallet_id, amount, utr, method, by, note)
 
     async def _save_recharge(self, conn, wallet_id, amount, utr, method, by, note) -> Dict[str, Any]:
-        utr = clean_utr(utr)
+        utr, typed = clean_utr(utr), (utr or "").strip().lower()
+        if typed.startswith("pay_") or re.fullmatch(r"PAY[A-Z0-9]{14}", utr):  # Razorpay's payment ID, before or after we added it
+            raise WalletError(409, f"{utr} is an online payment. It is added by itself once Razorpay confirms it: press Check on the recharge.")
         if await self.ledger.get(wallet_id, conn) is None:
             raise WalletError(404, f"No wallet {wallet_id}")
         twice = WalletError(409, f"The payment {utr} has been entered already. Each payment counts once.")
@@ -150,9 +152,17 @@ class WalletService:
     async def reverse_recharge(self, recharge_id: int, by: str, reason: str) -> Dict[str, Any]:
         """The bank or payment company took the money back: so do we, even below zero."""
         async with get_engine().begin() as conn:
+            # An online one may have been refunded in part already: only the rest is taken. Its row is locked
+            # first, as online.py does, so a refund told at this moment waits for us (or we for it).
+            online = _row((await conn.execute(select(razorpay_recharges).where(
+                razorpay_recharges.c.payin_id == recharge_id).with_for_update())).first())
             row = await self._decide(conn, recharge_id, "CONFIRMED", "REVERSED", by)
-            await self.ledger.add(row["wallet_id"], "recharge_reversed", f"recharge-reversed:{row['id']}", -row["amount_paise"], by,
+            left = row["amount_paise"] - (online["taken_back_paise"] if online else 0)
+            await self.ledger.add(row["wallet_id"], "recharge_reversed", f"recharge-reversed:{row['id']}", -left, by,
                                   conn=conn, utr=row["utr"], reason=reason)
+            if online:
+                await conn.execute(update(razorpay_recharges).where(razorpay_recharges.c.id == online["id"]).values(
+                    taken_back_paise=row["amount_paise"], updated_at=utcnow()))
             await self._mark_first(conn, row["wallet_id"])
         return row
 

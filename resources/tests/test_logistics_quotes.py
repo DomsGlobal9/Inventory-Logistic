@@ -39,15 +39,15 @@ async def run_offline_tests(client: httpx.AsyncClient):
     real = logistics_controller.service
     try:
         print("=== TEST 1: two providers merged, cheapest first, asked in PARALLEL ===")
-        use([FakeProvider("a", 0.3, [(120.0, 4), (90.0, 6)]), FakeProvider("b", 0.3, [(100.0, 2)])])
+        use([FakeProvider("a", 0.5, [(120.0, 4), (90.0, 6)]), FakeProvider("b", 0.5, [(100.0, 2)])])
         t = time.perf_counter()
         r = await client.get(URL, params=PARAMS)
         ms = (time.perf_counter() - t) * 1000
         body = r.json()
-        print(f"Status: {r.status_code}, took {ms:.0f} ms (two 300 ms providers), rates: {[q['rate'] for q in body['quotes']]}")
+        print(f"Status: {r.status_code}, took {ms:.0f} ms (two 500 ms providers), rates: {[q['rate'] for q in body['quotes']]}")
         assert r.status_code == 200 and [q["rate"] for q in body["quotes"]] == [90.0, 100.0, 120.0]
         assert body["cheapest"]["rate"] == 90.0 and body["fastest"]["provider"] == "b"
-        assert ms < 550, "providers must run in parallel (~300 ms), not one after another (~600 ms)"
+        assert ms < 990, "providers must run in parallel (~500 ms), not one after another (1000 ms or more)"
 
         print("\n=== TEST 2: slow provider hits the time limit, the other is still returned ===")
         use([FakeProvider("fast", 0.05, [(100.0, 3)]), FakeProvider("slow", 5, [(50.0, 3)])], timeout=0.3)

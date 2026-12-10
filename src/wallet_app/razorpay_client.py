@@ -94,5 +94,9 @@ class RazorpayClient:
         answer = await self._request(keys, "GET", f"/orders/{order_id}/payments")
         return list(answer.get("items") or [])
 
+    async def refunds(self, keys: RazorpayKeys, payment_id: str) -> List[Dict[str, Any]]:
+        answer = await self._request(keys, "GET", f"/payments/{payment_id}/refunds", params={"count": 100})
+        return list(answer.get("items") or [])
+
 
 razorpay_client = RazorpayClient()

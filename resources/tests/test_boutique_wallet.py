@@ -68,6 +68,9 @@ class FakeRazorpay:
     async def order_payments(self, keys, order_id):
         return [p for p in self.payments.values() if p["order_id"] == order_id]
 
+    async def refunds(self, keys, payment_id):
+        return []
+
 
 def checkout_signature(order_id, payment_id):
     return hmac.new(KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()

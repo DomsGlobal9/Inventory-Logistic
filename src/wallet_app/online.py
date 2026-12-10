@@ -161,6 +161,12 @@ class OnlineRecharges:
                 credited += (await self._sync(recharge))["status"] == PAID
             except Exception as exc:  # one recharge must not stop the rest
                 logger.warning("Recharge %s check failed: %s", recharge["id"], exc)
+        async with get_engine().connect() as conn:
+            unread = [r.id for r in await conn.execute(select(recharges.c.id).where(and_(
+                recharges.c.status == PAID, recharges.c.refunds_checked_at.is_(None),
+                recharges.c.paid_at >= now - timedelta(hours=RECHARGE_SYNC_MAX_AGE_HOURS))))]
+        for recharge_id in unread:
+            await self._refunds_before(recharge_id)
         return credited
 
     async def _settle(self, recharge: Dict[str, Any], payment: Dict[str, Any], via: str) -> Dict[str, Any]:
@@ -183,6 +189,7 @@ class OnlineRecharges:
             return await self._change(recharge["id"], message="Paid in Razorpay's test mode: no real money, so nothing was added.")
         if status == "captured":
             await self._credit(recharge, payment, via)
+            await self._refunds_before(recharge["id"])
             return await self.get(recharge["id"])
         if status == "authorized":
             return await self._change(recharge["id"], message="Paid; Razorpay has not captured it yet. The wallet is credited once it has.")
@@ -217,6 +224,25 @@ class OnlineRecharges:
             return  # this payment was credited already
         logger.info("Recharge %s credited: %s of %s paise, via %s", recharge["id"], credited, amount, via)
 
+    async def _refunds_before(self, recharge_id: int) -> None:
+        """A refund told before the money was added had nothing to take from. So once the money is in, ask
+        Razorpay for the payment's refunds; each is taken once, whoever tells us. Not reached: asked again later."""
+        recharge = await self.get(recharge_id)
+        if recharge["status"] != PAID or recharge["refunds_checked_at"]:
+            return
+        try:
+            refunds = await self.razorpay.refunds(self._keys(recharge["mode"]), recharge["razorpay_payment_id"])
+        except (RazorpayError, WalletError) as exc:
+            logger.warning("Recharge %s: its refunds could not be read yet: %s", recharge_id, exc)
+            return
+        for refund in refunds:
+            if refund.get("status") == "processed":
+                await self._take_back(recharge, f"online-refund:{refund['id']}", int(refund.get("amount") or 0), "Refunded at Razorpay")
+        if any(refund.get("status") == "pending" for refund in refunds):
+            return  # Razorpay is still at it (seconds, sometimes days): asked again, and its message comes too
+        async with get_engine().begin() as conn:
+            await conn.execute(update(recharges).where(recharges.c.id == recharge_id).values(refunds_checked_at=utcnow()))
+
     async def _fee(self, recharge: Dict[str, Any], payment: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
         """Razorpay's fee on a captured payment (GST included) and its GST part, as Razorpay reports them.
         Asked again once when the payment at hand does not carry it."""
@@ -242,19 +268,23 @@ class OnlineRecharges:
             event, payload = str(data.get("event")), data.get("payload") or {}
         except (ValueError, AttributeError) as exc:
             raise WalletError(400, "The body is not a Razorpay event") from exc
-        entity = lambda name: (payload.get(name) or {}).get("entity") or {}  # noqa: E731
+
+        def entity(name: str) -> Dict[str, Any]:
+            holder = payload.get(name) if isinstance(payload, dict) else None
+            found = holder.get("entity") if isinstance(holder, dict) else None
+            return found if isinstance(found, dict) else {}
         if event in PAYMENT_EVENTS and entity("payment").get("order_id"):
             recharge = await self._one(recharges.c.razorpay_order_id == entity("payment")["order_id"])
             if recharge:  # else a payment on the same Razorpay account that is not a wallet recharge
                 await self._settle(recharge, entity("payment"), "webhook")
                 return {"handled": True}
-        elif event == "refund.processed" and entity("refund").get("payment_id"):
+        elif event == "refund.processed" and entity("refund").get("id") and entity("refund").get("payment_id"):
             refund = entity("refund")
             recharge = await self._one(recharges.c.razorpay_payment_id == refund["payment_id"])
             if recharge:
                 await self._take_back(recharge, f"online-refund:{refund['id']}", int(refund.get("amount") or 0), "Refunded at Razorpay")
                 return {"handled": True}
-        elif event.startswith("payment.dispute.") and entity("dispute").get("payment_id"):
+        elif event.startswith("payment.dispute.") and entity("dispute").get("id") and entity("dispute").get("payment_id"):
             return {"handled": await self._dispute(event.rsplit(".", 1)[1], entity("dispute"))}
         return {"handled": False}
 

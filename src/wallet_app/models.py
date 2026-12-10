@@ -126,7 +126,8 @@ razorpay_recharges = Table(
     Column("fee_paise", BigInteger),
     Column("tax_paise", BigInteger),
     Column("credited_paise", BigInteger),
-    Column("taken_back_paise", BigInteger, nullable=False, default=0),  # refunded at Razorpay, or a lost dispute
+    Column("taken_back_paise", BigInteger, nullable=False, default=0),  # refunded at Razorpay, a lost dispute, or by staff
+    Column("refunds_checked_at", When()),                 # asked once after adding the money: was some refunded before?
     Column("payin_id", Integer, ForeignKey("wallet_payins.id")),
     Column("created_at", When(), nullable=False),
     Column("updated_at", When(), nullable=False),

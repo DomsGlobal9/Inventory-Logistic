@@ -8,6 +8,7 @@ dropped and made again). The tests where things happen at the same moment run on
 where real row locks are.
 """
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -31,6 +32,7 @@ from src.boutique_app import models as boutique_models
 from src.boutique_app.shipments import shipment_service
 from src.config.env_config import settings
 from src.config.security_config import security_config
+from src.config.wallet_config import RazorpayKeys
 from src.core import db
 from src.inventory_app import partners
 from src.inventory_app.booking import our_number
@@ -50,8 +52,9 @@ from src.wallet_app.models import (
     cod_entries, price_quotes, razorpay_recharges, wallet_entries, wallet_holds, weight_charges,
 )
 from src.wallet_app.money import rupees, to_paise
+from src.wallet_app import online as online_module
 from src.wallet_app.online import online_recharges
-from src.wallet_app.razorpay_client import RazorpayError
+from src.wallet_app.razorpay_client import RazorpayClient, RazorpayError
 from test_inventory_integration import EVENTS, SECRET, FakeInventory, batch, parcel_event, rsa_keys, signed
 
 API = "/api/v1"
@@ -406,7 +409,7 @@ class FakeRazorpay:
     """Razorpay as their API answers; `pay` is the customer paying."""
 
     def __init__(self):
-        self.orders, self.payments, self.down = {}, {}, False
+        self.orders, self.payments, self.down, self.given_back = {}, {}, False, []
 
     async def create_order(self, keys, *, amount, currency, receipt, notes):
         order = {"id": f"order_T{len(self.orders):08d}", "amount": amount, "notes": notes, "mode": keys.mode}
@@ -418,6 +421,20 @@ class FakeRazorpay:
                    "amount": self.orders[order_id]["amount"], "fee": fee, "tax": tax, "created_at": len(self.payments), **more}
         self.payments[payment["id"]] = payment
         return payment
+
+    def refund(self, payment, amount):
+        """Staff refund in Razorpay's dashboard. A part leaves the payment captured; all of it makes it refunded."""
+        row = {"id": f"rfnd_T{len(self.given_back):08d}", "payment_id": payment["id"], "amount": amount, "status": "processed"}
+        self.given_back.append(row)
+        payment["amount_refunded"] = payment.get("amount_refunded", 0) + amount
+        if payment["amount_refunded"] >= payment["amount"]:
+            payment["status"] = "refunded"
+        return row
+
+    async def refunds(self, keys, payment_id):
+        if self.down:
+            raise RazorpayError("Razorpay could not be reached")
+        return [r for r in self.given_back if r["payment_id"] == payment_id]
 
     async def fetch_payment(self, keys, payment_id):
         if self.down:
@@ -628,6 +645,303 @@ async def _(w):
         finally:
             security_config.production, security_config.api_keys = False, []
             del w.c.headers["X-API-Key"]
+
+
+# ---------- Every other way a payment can go ----------
+
+async def paid(w, rzp, page, amount=500, **more):
+    """One whole online payment, reported by the browser. Returns (recharge, payment)."""
+    started = await start(w, page, amount)
+    payment = rzp.pay(started["checkout"]["order_id"], **more)
+    return await w.post(f"{page}/recharges/{started['recharge']['id']}/verify", handback(started, payment)), payment
+
+
+@case("online: part of it is refunded before we had added it: only the rest stays, also when the refund is told again")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        started = await start(w, page)
+        payment = rzp.pay(started["checkout"]["order_id"])
+        back = rzp.refund(payment, 10000)
+        assert not await hook(w, "refund.processed", refund=back, payment=payment)  # nothing here yet to take it from
+        done = await w.post(f"{page}/recharges/{started['recharge']['id']}/sync")
+        assert await w.wallet(shop) == (38820, 0) and done["status"] == "PAID" and done["taken_back"] == 100, done
+        await hook(w, "refund.processed", refund=back, payment=payment)
+        assert await w.wallet(shop) == (38820, 0)
+
+
+@case("online: a refund Razorpay still calls pending: taken once it is done, also without its message; one that failed is never taken")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        started = await start(w, page)
+        payment = rzp.pay(started["checkout"]["order_id"])
+        slow, broken = rzp.refund(payment, 10000), rzp.refund(payment, 5000)
+        slow["status"], broken["status"] = "pending", "pending"
+        await w.post(f"{page}/recharges/{started['recharge']['id']}/sync")
+        assert await w.wallet(shop) == (48820, 0)
+        await online_recharges.sync_waiting()
+        assert await w.wallet(shop) == (48820, 0)
+        slow["status"], broken["status"] = "processed", "failed"
+        for _ in range(2):
+            await online_recharges.sync_waiting()
+        assert await w.wallet(shop) == (38820, 0)
+        await hook(w, "refund.failed", refund=broken, payment=payment)
+        await hook(w, "refund.processed", refund=slow, payment=payment)
+        assert await w.wallet(shop) == (38820, 0)
+
+
+@case("online: all of it is refunded before we had added it: nothing is ever added")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        started = await start(w, page)
+        payment = rzp.pay(started["checkout"]["order_id"])
+        back = rzp.refund(payment, 50000)
+        for _ in range(2):
+            await hook(w, "refund.processed", refund=back, payment=payment)
+            seen = await w.post(f"{page}/recharges/{started['recharge']['id']}/sync")
+        assert seen["status"] != "PAID" and "refunded" in seen["message"] and await w.wallet(shop) == (0, 0), seen
+
+
+@case("online: part refunded at Razorpay, then staff take the recharge back: only what is left is taken")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        _, payment = await paid(w, rzp, page)
+        await hook(w, "refund.processed", refund=rzp.refund(payment, 10000), payment=payment)
+        assert await w.wallet(shop) == (38820, 0)
+        payin = (await w.get(f"{page}/bank-recharges"))[0]
+        await w.post(f"/staff/money/recharges/{payin['id']}/reverse", {"by": "Asha", "reason": "The rest is sent back by hand"})
+        assert await w.wallet(shop) == (0, 0)
+        await hook(w, "refund.processed", refund=rzp.refund(payment, 40000), payment=payment)
+        assert await w.wallet(shop) == (0, 0) and (await w.get(f"{page}/recharges"))[0]["taken_back"] == 488.2
+        await w.post(f"/staff/money/recharges/{payin['id']}/reverse", {"by": "Asha", "reason": "Pressed again"}, expect=409)
+
+
+@case("online: spent on parcels, then refunded: below zero, the next parcel waits, a new payment clears it and the parcel goes")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        _, payment = await paid(w, rzp, page)
+        for i in range(3):
+            assert (await w.send(shop, f"sp-{i}"))["state"] == "BOOKED"
+        await hook(w, "refund.processed", refund=rzp.refund(payment, 50000), payment=payment)
+        assert await w.wallet(shop) == (-3 * 6136, 0)
+        assert (await w.send(shop, "sp-9"))["state"] == "WAITING_FOR_MONEY"
+        await paid(w, rzp, page)
+        assert (await w.parcel(shop, "sp-9"))["state"] == "BOOKED" and await w.wallet(shop) == (48820 - 4 * 6136, 0)
+
+
+@case("online: the bank holds the payment first (authorized): nothing is added until Razorpay has really taken it")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        done, payment = await paid(w, rzp, page, status="authorized")
+        assert done["status"] == "CREATED" and "not captured it yet" in done["message"] and await w.wallet(shop) == (0, 0)
+        await hook(w, "payment.authorized", payment=payment)
+        assert await w.wallet(shop) == (0, 0)
+        payment["status"] = "captured"
+        await hook(w, "payment.captured", payment=payment)
+        assert await w.wallet(shop) == (48820, 0)
+
+
+@case("online: paid three days late: our own check has stopped asking, the Check button and Razorpay's message still add it")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        slow = [await start(w, page) for _ in range(2)]
+        payments = [rzp.pay(s["checkout"]["order_id"]) for s in slow]
+        await w.sql(update(razorpay_recharges).values(created_at=now() - timedelta(days=3)))
+        assert await online_recharges.sync_waiting() == 0 and await w.wallet(shop) == (0, 0)
+        await w.post(f"{page}/recharges/{slow[0]['recharge']['id']}/sync")
+        await hook(w, "payment.captured", payment=payments[1])
+        assert await w.wallet(shop) == (2 * 48820, 0)
+
+
+@case("online: our server stops in the middle of adding: nothing half done, and the next check adds it whole")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        started = await start(w, page)
+        payment, real = rzp.pay(started["checkout"]["order_id"]), online_module.wallet_service.add_online_payment
+
+        async def stops(conn, *args):
+            await real(conn, *args)
+            raise RuntimeError("the server stopped here")
+        online_module.wallet_service.add_online_payment = stops
+        try:
+            await online_recharges._settle(await online_recharges.get(started["recharge"]["id"]), payment, "webhook")
+            raise AssertionError("it did not stop")
+        except RuntimeError:
+            pass
+        finally:
+            del online_module.wallet_service.add_online_payment
+        assert await w.wallet(shop) == (0, 0) and await w.kinds(shop) == []
+        assert (await w.get(f"{page}/recharges"))[0]["status"] == "CREATED" and await w.get(f"{page}/bank-recharges") == []
+        await w.sql(update(razorpay_recharges).values(created_at=now() - timedelta(minutes=2)))
+        assert await online_recharges.sync_waiting() == 1 and await w.wallet(shop) == (48820, 0)
+
+
+@case("online: Recharge pressed twice: two payments can be made, each adds its own money; an unpaid one adds nothing")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        a, b, c = [await start(w, page, amount) for amount in (500, 700, 900)]
+        assert len({s["checkout"]["order_id"] for s in (a, b, c)}) == 3
+        one, two = rzp.pay(a["checkout"]["order_id"]), rzp.pay(b["checkout"]["order_id"])
+        # The browser mixes them up: refused, nothing added. Then each with its own.
+        await w.post(f"{page}/recharges/{b['recharge']['id']}/verify", handback(a, one), expect=400)
+        assert await w.wallet(shop) == (0, 0)
+        await w.post(f"{page}/recharges/{a['recharge']['id']}/verify", handback(a, one))
+        await w.post(f"{page}/recharges/{b['recharge']['id']}/verify", handback(b, two))
+        assert (await w.post(f"{page}/recharges/{c['recharge']['id']}/sync"))["message"] == "No payment made yet."
+        assert await w.wallet(shop) == (48820 + 70000 - 1180, 0)
+
+
+@case("online: amounts: too small, too big, negative, part of a paisa, words: refused; odd paise are kept exactly")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        for wrong in (0, -5, 500.001, 500000.01, "abc", None, "NaN", "Infinity", ""):
+            await w.post(f"{page}/recharges", {"amount": wrong}, expect=422)
+        await w.post(f"{page}/recharges", {"amount": 499.99}, expect=400)
+        assert rzp.orders == {} and await w.get(f"{page}/recharges") == []
+        await paid(w, rzp, page, "500.01", fee=1181, tax=181)
+        assert await w.wallet(shop) == (50001 - 1181, 0)
+        assert (await start(w, page, 500000))["checkout"]["amount"] == 50000000
+
+
+@case("online: money added while the wallet is off stays, and is used once it is switched on")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop(wallet=False)
+        page = f"/inventory/shops/{shop}/wallet"
+        await paid(w, rzp, page)
+        assert (await w.send(shop, "off-1"))["state"] == "BOOKED" and await w.wallet(shop) == (48820, 0)
+        await w.post(f"/staff/money/wallets/{w.wallet_id}", {"by": "Asha", "enforced": True}, method="PATCH")
+        assert (await w.send(shop, "off-2"))["state"] == "BOOKED" and await w.wallet(shop) == (48820 - 6136, 0)
+
+
+@case("online: a shop and a boutique of one client share the money; after paying begins, the wallet cannot be swapped under it")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        shared, page = w.wallet_id, f"/inventory/shops/{shop}/wallet"
+        bid = f"b-of-{shop}"
+        await w.post(f"/staff/money/wallets/{shared}/owners", {"kind": "boutique", "owner_id": bid})
+        done, _ = await paid(w, rzp, page)
+        assert (await ledger.find(("boutique", bid)))["balance_paise"] == 48820
+        other = await w.shop()
+        started = await start(w, f"/inventory/shops/{other}/wallet")
+        await w.post(f"/staff/money/wallets/{shared}/owners", {"kind": "shop", "owner_id": other}, expect=409)
+        rzp.pay(started["checkout"]["order_id"])
+        await w.post(f"/inventory/shops/{other}/wallet/recharges/{started['recharge']['id']}/sync")
+        assert await w.wallet(other) == (48820, 0) and await w.wallet(shop) == (48820, 0)
+
+
+@case("online: staff cannot confirm or refuse a payment Razorpay has settled, and its number typed in as a bank payment counts once")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        _, payment = await paid(w, rzp, page)
+        payin = (await w.get(f"{page}/bank-recharges"))[0]
+        await w.post(f"/staff/money/recharges/{payin['id']}/confirm", {"by": "Asha"}, expect=409)
+        await w.post(f"/staff/money/recharges/{payin['id']}/reject", {"by": "Asha", "reason": "Not seen"}, expect=409)
+        await w.post(f"{page}/bank-recharges", {"amount_paise": 50000, "utr": payment["id"], "method": "UPI", "by": "Ravi"}, expect=409)
+        for number in ("pay_Nx81Kq02LmZ7aB", "PAY Nx81Kq02LmZ7aB"):  # also before Razorpay has told us, and typed by staff
+            await w.post(f"/staff/money/wallets/{w.wallet_id}/recharges", {"amount_paise": 50000, "utr": number, "by": "Asha"}, expect=409)
+        await w.recharge(w.wallet_id, 100, "PAYTM2612110042")  # a bank's own number that begins like it is fine
+        await w.correct(w.wallet_id, -100)
+        assert await w.wallet(shop) == (48820, 0)
+
+
+@case("online: refunded and also lost in a dispute: never more out than went in")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop(balance=10000)
+        page = f"/inventory/shops/{shop}/wallet"
+        _, payment = await paid(w, rzp, page)
+        await hook(w, "refund.processed", refund=rzp.refund(payment, 30000), payment=payment)
+        lost = {"id": "disp_9", "payment_id": payment["id"], "amount": 50000, "amount_deducted": 50000}
+        for _ in range(2):
+            await hook(w, "payment.dispute.lost", dispute=lost)
+        assert await w.wallet(shop) == (10000, 0)  # the shop's other money is not touched
+
+
+@case("online: Razorpay does not say its fee, or says an impossible one: the wallet never gets more than was paid, nor less than nothing")
+async def _(w):
+    async with razorpay() as rzp:
+        shop = await w.shop()
+        page = f"/inventory/shops/{shop}/wallet"
+        done, _ = await paid(w, rzp, page, fee=None, tax=None)
+        assert await w.wallet(shop) == (50000, 0) and "did not report its fee" in done["message"]
+        await paid(w, rzp, page, fee=-700)
+        assert await w.wallet(shop) == (100000, 0)
+        await paid(w, rzp, page, fee=90000)
+        assert await w.wallet(shop) == (100000, 0)
+
+
+@case("online: messages to the webhook that are not a payment of ours, broken or empty: answered, nothing moves")
+async def _(w):
+    async with razorpay():
+        shop = await w.shop()
+        await start(w, f"/inventory/shops/{shop}/wallet")
+        for raw in (b"", b"[]", b'"x"', b"{", b"{}", b'{"event":null}', b'{"event":"payment.captured"}', b'{"event":"payment.captured","payload":null}',
+                    b'{"event":"payment.captured","payload":[]}', b'{"event":"payment.captured","payload":{"payment":"x"}}',
+                    b'{"event":"refund.processed","payload":{"refund":{"entity":[]}}}', b'{"event":"payment.dispute.lost","payload":{"dispute":{}}}',
+                    b'{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_X","order_id":"order_NOTOURS","status":"captured"}}}}'):
+            r = await w.c.post(f"{API}/razorpay/webhook", content=raw,
+                               headers={"X-Razorpay-Signature": hmac.new(b"hook", raw, hashlib.sha256).hexdigest()})
+            assert r.status_code == 400 or (r.status_code == 200 and r.json() == {"handled": False}), (raw, r.status_code, r.text)
+            r = await w.c.post(f"{API}/razorpay/webhook", content=raw)  # not signed at all
+            assert r.status_code == 400, (raw, r.status_code)
+        assert await w.wallet(shop) == (0, 0)
+
+
+@case("online: how we talk to Razorpay: keys, amounts, capture; refusals, timeouts and broken answers become clear words")
+async def _(w):
+    seen, answers = [], []
+
+    def razorpay_server(request):
+        seen.append(request)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    keys = RazorpayKeys(mode="test", key_id="rzp_test_abc", key_secret="s-test")
+    client = RazorpayClient()
+    client._client = httpx.AsyncClient(base_url="https://api.razorpay.com/v1", transport=httpx.MockTransport(razorpay_server))
+    answers.append(httpx.Response(200, json={"id": "order_1", "status": "created"}))
+    assert (await client.create_order(keys, amount=50000, currency="INR", receipt="SCZW-1", notes={"recharge_id": "1"}))["id"] == "order_1"
+    sent = json.loads(seen[0].content)
+    assert sent["amount"] == 50000 and sent["currency"] == "INR" and sent["payment_capture"] == 1 and seen[0].url.path == "/v1/orders"
+    assert seen[0].headers["authorization"] == "Basic " + base64.b64encode(b"rzp_test_abc:s-test").decode()
+    answers.append(httpx.Response(200, json={"entity": "collection", "count": 1, "items": [{"id": "rfnd_1", "amount": 100}]}))
+    assert [r["id"] for r in await client.refunds(keys, "pay_1")] == ["rfnd_1"] and seen[-1].url.path == "/v1/payments/pay_1/refunds"
+    for answer, status, words in (
+            (httpx.Response(401, json={"error": {"code": "BAD_REQUEST_ERROR", "description": "Authentication failed"}}), 401, "Authentication failed"),
+            (httpx.Response(502, text="<html>Bad gateway</html>"), 502, "HTTP 502"), (httpx.Response(429, json={"error": None}), 429, "HTTP 429"),
+            (httpx.Response(200, text="not json"), 200, "could not be read"), (httpx.Response(200, json=["x"]), 200, "could not be read"),
+            (httpx.ReadTimeout("slow"), None, "could not be reached"), (httpx.ConnectError("no line"), None, "could not be reached")):
+        answers.append(answer)
+        try:
+            await client.fetch_payment(keys, "pay_1")
+            raise AssertionError("no error for " + words)
+        except RazorpayError as exc:
+            assert exc.status == status and words in exc.message and "s-test" not in exc.message, (exc.status, exc.message)
+    await client.close()
 
 
 # ================= 13.2 - 13.4 Price, hold, charge =================
@@ -1645,6 +1959,39 @@ async def _(w):
         refund = {"id": "rfnd_7", "payment_id": payment["id"], "amount": 10000}
         await asyncio.gather(*(hook(w, "refund.processed", refund=refund) for _ in range(10)))
         assert await w.wallet(shop) == (38820, 0)
+
+
+@together("online: paid, partly refunded, taken back by staff and disputed, all at the same moment: the money goes in once and out once")
+async def _(w):
+    async with razorpay() as rzp:
+        for _ in range(5):
+            shop = await w.shop(balance=10000)
+            page = f"/inventory/shops/{shop}/wallet"
+            done, payment = await paid(w, rzp, page)
+            payin = (await w.get(f"{page}/bank-recharges"))[0]
+            parts = [rzp.refund(payment, 10000) for _ in range(4)]
+
+            async def staff():
+                r = await w.c.post(f"{API}/staff/money/recharges/{payin['id']}/reverse", json={"by": "Asha", "reason": "At the same moment"})
+                assert r.status_code in (200, 409), r.text
+            await asyncio.gather(staff(), *(hook(w, "refund.processed", refund=p) for p in parts * 2), hook(w, "payment.captured", payment=payment),
+                                 hook(w, "payment.dispute.lost", dispute={"id": f"disp_{shop}", "payment_id": payment["id"], "amount": 50000}))
+            assert await w.wallet(shop) == (10000, 0), await w.wallet(shop)
+            assert (await w.get(f"{page}/recharges"))[0]["taken_back"] == done["credited"]
+
+
+@together("online: the refund and the payment are told at the same moment: never the full amount kept")
+async def _(w):
+    async with razorpay() as rzp:
+        for _ in range(8):
+            shop = await w.shop()
+            page = f"/inventory/shops/{shop}/wallet"
+            started = await start(w, page)
+            payment = rzp.pay(started["checkout"]["order_id"])
+            back = rzp.refund(payment, 10000)
+            await asyncio.gather(hook(w, "payment.captured", payment=payment), hook(w, "refund.processed", refund=back),
+                                 w.post(f"{page}/recharges/{started['recharge']['id']}/sync"), hook(w, "refund.processed", refund=back))
+            assert await w.wallet(shop) == (38820, 0), await w.wallet(shop)
 
 
 @together("money moved both ways between two shops at once: no deadlock, nothing lost")
