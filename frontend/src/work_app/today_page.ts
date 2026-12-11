@@ -16,7 +16,7 @@ const TITLES: Record<string, string> = {
   'partner-empty': 'Our courier account is empty',
   'partner-login': 'A courier refuses our login',
   claim: 'Claim a lost parcel',
-  'delivery-failed': 'A delivery failed',
+  'delivery-failed': 'A failed delivery needs you',
   'weight-dispute': 'Extra weight is disputed',
   'settle-wallet': 'A shop has left with money in its wallet',
   'books-differ': 'A wallet does not add up',

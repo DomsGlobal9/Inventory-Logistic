@@ -384,8 +384,7 @@ class ShipmentService:
         status = to_inventory_status(reading.get("text"))
         if status and status != shipment["status"] and RANK.get(status, -1) >= RANK.get(shipment["status"], 0):
             await wallet_service.on_status(("shipment", shipment["order_number"]), status, shipment["status"])
-            await issues.delivery_failed("shipment", shipment["order_number"], status, shipment["provider"], f"{shipment['order_number']} of "
-                                         f"boutique {shipment['boutique_id']}, Shiprocket {shipment['awb']} ({reading.get('remark') or reading.get('text')})")
+            await issues.answer_settled("shipment", shipment["order_number"], note=f"Now {status.replace('_', ' ').lower()}")
             values.update(status=status, status_at=partner_time(reading.get("time")))
         await self.repository.update_shipment(shipment["id"], values)
 
@@ -415,16 +414,22 @@ class ShipmentService:
         shipment = await self.own(boutique_id, shipment_id)
         if shipment["status"] != "FAILED_ATTEMPT":
             raise ShipmentError(409, "Only a parcel whose delivery failed can be retried or sent back", shipment)
-        if shipment["provider"] != "ithink":
-            raise ShipmentError(409, "This courier's failed deliveries are handled by Scaleezy: contact Scaleezy", shipment)
+        if not shipment.get("awb"):
+            raise ShipmentError(409, "This parcel has no tracking number: contact Scaleezy", shipment)
+        number = shipment["order_number"]
+        what = f"{number} of boutique {boutique_id}, {shipment['provider']} {shipment['awb']}"
         try:
             ok, remark = await self.partners.failed_delivery(
-                shipment["awb"], body.action, body.reattempt_date, (body.remark or "").strip() or None,
+                shipment["provider"], shipment["awb"], body.action, body.reattempt_date, (body.remark or "").strip() or None,
                 body.phone, (body.address or "").strip() or None)
         except Exception as exc:
+            await issues.answer_refused("shipment", number, what, describe_error(exc))
             raise ShipmentError(502, f"The courier could not be asked: {neutral(describe_error(exc))}", shipment) from exc
         if not ok:
-            raise ShipmentError(400, f"The courier did not take it: {neutral(remark) or 'no reason given'}", shipment)
+            await issues.answer_refused("shipment", number, what, remark)
+            raise ShipmentError(400, f"The courier did not take it: {neutral(remark) or 'no reason given'}. "
+                                     "Scaleezy is told and will arrange it.", shipment)
+        await issues.answer_settled("shipment", number, note="The courier took the answer")
         message = (f"Asked the courier to deliver again on {body.reattempt_date.isoformat()}."
                    if body.action == "reattempt" else "Asked the courier to send the parcel back to you.")
         return await self.repository.update_shipment(shipment["id"], {"message": message})

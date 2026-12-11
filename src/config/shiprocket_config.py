@@ -31,6 +31,9 @@ class ShiprocketEndpoints:
     GENERATE_LABEL = "/courier/generate/label"  # label PDF for booked shipments (free)
     TRACK_AWB = "/courier/track/awb/{awb}"
 
+    # NDR (failed deliveries)
+    NDR_ACTION = "/ndr/{awb}/action"
+
     # Orders
     CREATE_CUSTOM_ORDER = "/orders/create/adhoc"
     UPDATE_ORDER = "/orders/update/adhoc"

@@ -10,7 +10,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -56,6 +56,7 @@ class Internet:
         self.status = {}                # awb -> the partner's words
         self.balance = "5000.00"
         self.calls = []
+        self.ndr, self.ndr_answer = [], httpx.Response(202, json={"status": "Data Updated Sucessfully"})  # their spelling
 
     # ---------- Shiprocket ----------
 
@@ -103,6 +104,9 @@ class Internet:
         if path.startswith("/courier/track/awb/"):
             words = self.status.get(path.rsplit("/", 1)[1])
             return httpx.Response(200, json={"tracking_data": {"shipment_track": [{"current_status": words}] if words else [], "shipment_track_activities": []}})
+        if path.startswith("/ndr/") and path.endswith("/action"):
+            self.ndr.append((path.split("/")[2], body))
+            return self.ndr_answer
         if path == "/orders/cancel":
             for n in body["ids"]:
                 order("id", n)["status"] = "CANCELED"
@@ -319,6 +323,34 @@ async def _(w, net):
     for parcel_id in ("cc-1", "cc-2"):
         assert (await w.post(f"/inventory/shops/{shop}/parcels/{parcel_id}/cancel", {"by": "Ravi"}))["status"] == "CANCELLED"
     assert net.standing() == [] and await w.wallet(shop) == (50000, 0)
+
+
+@case("a failed delivery is answered at Shiprocket in its own words; what it refuses is said, never taken as done")
+async def _(w, net):
+    shop, day = await w.shop(50000), (date.today() + timedelta(days=1)).isoformat()
+    net.it_rate = "90.00"
+    await w.send(shop, "nd-1")
+    awb = (await w.parcel(shop, "nd-1"))["awb"]
+    assert awb.startswith("SR")
+    net.status[awb] = "Undelivered"
+    await w.sql(update(parcels_table).values(tracked_at=now() - timedelta(hours=1)))
+    await inventory_service.worker_round(track=True)
+    page = f"/inventory/shops/{shop}/parcels/nd-1/failed-delivery"
+    again = {"action": "reattempt", "reattempt_date": day, "phone": "9123456789", "address": "Flat 5, Lake Road", "by": "Ravi"}
+    await w.post(page, again)
+    assert net.ndr[-1] == (awb, {"action": "re-attempt", "comments": f"Please deliver again on {day}", "deferred_date": day,
+                                 "phone": "9123456789", "address1": "Flat 5, Lake Road"}), net.ndr
+    await w.post(page, {"action": "return", "remark": "Customer refused", "by": "Ravi"})
+    assert net.ndr[-1] == (awb, {"action": "return", "comments": "Customer refused"}), net.ndr
+    for status, body, code in ((422, {"message": "Shipment is not in NDR"}, 409), (200, {"status": "Unsuccessful"}, 409),
+                               (200, {"status": False, "message": "Try later"}, 409), (200, [], 409), (500, {"message": "oops"}, 502)):
+        net.ndr_answer = httpx.Response(status, json=body)
+        said = str(await w.post(page, again, expect=code))
+        assert "hiprocket" not in said, said
+    assert len(await w.issues("delivery-failed")) == 1
+    net.ndr_answer = httpx.Response(202, json={"status": "Data Updated Sucessfully"})
+    await w.post(page, again)
+    assert await w.issues("delivery-failed") == []
 
 
 @case("tracking in each partner's words, a hundred and twenty parcels in one round")

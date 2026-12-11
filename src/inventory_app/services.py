@@ -235,8 +235,7 @@ class InventoryService:
         """A parcel moved on: the money that follows it, its timeline, and the news for Inventory."""
         parcel_id = parcel["parcel_id"]
         await wallet_service.on_status(("parcel", parcel_id), status, parcel.get("status"))
-        await issues.delivery_failed("parcel", parcel_id, status, parcel.get("provider") or "", f"{parcel.get('dispatch_number') or parcel_id} "
-                                     f"of {parcel['client_id']}, Shiprocket {parcel.get('awb')} ({note or 'no reason given'})")
+        await issues.answer_settled("parcel", parcel_id, note=f"Now {status.replace('_', ' ').lower()}")
         async with get_engine().begin() as conn:
             if not await self.repository.change_status(conn, parcel_id, parcel.get("status"), status, at):
                 return False  # someone else saved it first

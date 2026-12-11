@@ -54,8 +54,8 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 
 | Case | What happens |
 |---|---|
-| A delivery fails, and the shop can answer (`can_retry_delivery`) | The shop chooses: try again, or send it back |
-| A delivery fails at Shiprocket, which takes no answer from us | Staff are told (`delivery-failed`). It settles itself when the courier moves it on |
+| A delivery fails (`can_retry_delivery`) | The client chooses: try again on a day, or send it back. It goes to the courier (iThink or Shiprocket) at once |
+| The courier does not take that answer, or cannot be asked | The client is told, and so are staff (`delivery-failed`). It settles itself when the courier takes an answer or moves the parcel on |
 
 **Paying online (Razorpay)**
 

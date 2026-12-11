@@ -106,9 +106,12 @@ class ShipmentPartners:
         detail = await shiprocket_shipments_service.get_shipment(int(shipment_id))
         return detail.get("manifest_url")
 
-    async def failed_delivery(self, awb: str, action: str, reattempt_date: Optional[date], remark: Optional[str],
+    async def failed_delivery(self, provider: str, awb: str, action: str, reattempt_date: Optional[date], remark: Optional[str],
                               phone: Optional[str], address: Optional[str]) -> Tuple[bool, str]:
-        """iThink: try delivering again, or send the parcel back to the boutique (RTO)."""
+        """Try delivering again, or send the parcel back (RTO): (the courier took it, its words)."""
+        if provider == "shiprocket":
+            told = await shiprocket_courier_service.failed_delivery(awb, action, reattempt_date, remark, phone, address)
+            return told["accepted"], told["message"]
         answer = await ithink_ndr_service.add_actions(NdrRequest(shipments=[NdrAction(
             awb_number=awb, action="rto" if action == "return" else "reattempt", reattempt_date=reattempt_date,
             mobile=phone, address=address, rto_remark=remark)]))

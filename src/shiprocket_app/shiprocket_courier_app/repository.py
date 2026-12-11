@@ -18,5 +18,8 @@ class ShiprocketCourierRepository:
     async def generate_label(self, payload: Dict[str, Any]) -> Any:
         return await self.auth_service.request("POST", ShiprocketEndpoints.GENERATE_LABEL, json=payload)
 
+    async def ndr_action(self, awb: str, payload: Dict[str, Any]) -> Any:
+        return await self.auth_service.request("POST", ShiprocketEndpoints.NDR_ACTION.format(awb=awb), json=payload)
+
     async def track_awb(self, awb: str) -> Any:
         return await self.auth_service.request("GET", ShiprocketEndpoints.TRACK_AWB.format(awb=awb))

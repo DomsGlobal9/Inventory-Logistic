@@ -28,14 +28,15 @@ async def close_issue(key: str, by: str = "system", note: Optional[str] = None) 
         return done.rowcount > 0
 
 
-async def delivery_failed(kind: str, ref_id: str, status: str, provider: str, what: str) -> None:
-    """Shiprocket takes no answer from us after a failed delivery, so the shop has no button: staff ring and arrange
-    it in Shiprocket's panel. Open while it stands at failed; whatever comes next settles it. `what` names the parcel."""
-    key = f"delivery-failed:{kind}:{ref_id}"
-    if status == "FAILED_ATTEMPT" and provider == "shiprocket":
-        await open_issue("delivery-failed", key, f"{what}. Agree a day with the customer, then answer it in Shiprocket's panel.")
-    else:
-        await close_issue(key, note=f"The courier says: {status.replace('_', ' ').lower()}")
+async def answer_refused(kind: str, ref_id: str, what: str, why: str) -> None:
+    """The client answered a failed delivery and the courier did not take it: staff arrange it. `what` names the parcel."""
+    await open_issue("delivery-failed", f"delivery-failed:{kind}:{ref_id}",
+                     f"{what}: the courier did not take the client's answer ({why or 'no reason given'}). Arrange it in the courier's panel.")
+
+
+async def answer_settled(kind: str, ref_id: str, by: str = "system", note: Optional[str] = None) -> None:
+    """The courier took an answer, or moved the parcel on."""
+    await close_issue(f"delivery-failed:{kind}:{ref_id}", by, note)
 
 
 async def close_by_id(issue_id: int, by: str, note: Optional[str]) -> Optional[Dict[str, Any]]:

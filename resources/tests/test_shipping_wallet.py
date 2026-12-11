@@ -82,6 +82,7 @@ class FakeCouriers:
         self.cancel_fails = False
         self.bills, self.readings, self.remitted = {}, {}, []
         self.labels = True
+        self.ndr, self.ndr_answer = None, (True, "ok")
 
     # ---- quotes and booking (the LogisticsService's place) ----
 
@@ -161,9 +162,11 @@ class FakeCouriers:
     async def download(self, url):
         return b"%PDF " + url.encode()
 
-    async def failed_delivery(self, awb, action, day, remark, phone, address):
-        self.ndr = (awb, action)
-        return True, "ok"
+    async def failed_delivery(self, provider, awb, action, day, remark, phone, address):
+        self.ndr = (provider, awb, action)
+        if isinstance(self.ndr_answer, Exception):
+            raise self.ndr_answer
+        return self.ndr_answer
 
     async def change_address(self, provider_order_id, customer):
         self.address = (provider_order_id, customer["address"])
@@ -1521,36 +1524,37 @@ async def _(w):
     assert [t["status"] for t in (await w.parcel(shop, "rt-1"))["timeline"]] == ["BOOKED", "FAILED_ATTEMPT", "RTO_INITIATED", "RTO_DELIVERED"]
 
 
-@case("delivery failed at the courier a shop cannot answer: staff are told once; tried again, failed again, delivered: each ends right")
+@case("failed delivery: the shop answers either courier itself; staff hear only when the courier will not take it")
 async def _(w):
-    w.couriers.rates = {"shiprocket": 40, "ithink": 90}
-    shop = await w.shop(50000)
-    await w.send(shop, "fd-1")
-    await w.track("fd-1", "Undelivered")
-    p = await w.parcel(shop, "fd-1")
-    assert p["status"] == "FAILED_ATTEMPT" and not p["can"]["can_retry_delivery"], p
-    told = await w.issues("delivery-failed")
-    assert len(told) == 1 and "DSP-000001" in told[0]["message"] and p["awb"] in told[0]["message"] and "Shiprocket" in told[0]["message"], told
-    await w.track("fd-1", "Undelivered")
-    assert len(await w.issues("delivery-failed")) == 1
-    await w.track("fd-1", "Out For Delivery")
-    assert await w.issues("delivery-failed") == []
-    await w.track("fd-1", "Undelivered")  # the next day it fails again: told again
-    assert len(await w.issues("delivery-failed")) == 1
-    await w.track("fd-1", "Delivered")
-    assert await w.issues("delivery-failed") == []
-    await w.send(shop, "fd-2")
-    await w.track("fd-2", "Undelivered")
-    await w.track("fd-2", "RTO In Transit")
-    assert await w.issues("delivery-failed") == []
-
-
-@case("delivery failed at the courier a shop answers itself: staff are not troubled")
-async def _(w):
-    shop = await w.shop(50000)
-    await w.send(shop, "fi-1")
-    await w.track("fi-1", "Undelivered")
-    assert (await w.parcel(shop, "fi-1"))["can"]["can_retry_delivery"] and await w.issues("delivery-failed") == []
+    shop, day = await w.shop(100000), (date.today() + timedelta(days=1)).isoformat()
+    for provider, parcel_id in (("shiprocket", "fd-1"), ("ithink", "fd-2")):
+        w.couriers.rates = {provider: 40}
+        answer = f"/inventory/shops/{shop}/parcels/{parcel_id}/failed-delivery"
+        again = {"action": "reattempt", "reattempt_date": day, "by": "Ravi"}
+        await w.send(shop, parcel_id)
+        await w.track(parcel_id, "Undelivered")
+        p = await w.parcel(shop, parcel_id)
+        assert p["can"]["can_retry_delivery"] and await w.issues("delivery-failed") == [], p
+        w.couriers.ndr_answer = (False, "NDR window closed")
+        for _n in range(2):
+            refused = await w.post(answer, again, expect=409)
+        assert "NDR window closed" in str(refused) and "ScaleEzy" in str(refused), refused
+        told = await w.issues("delivery-failed")
+        assert len(told) == 1 and p["awb"] in told[0]["message"] and "NDR window closed" in told[0]["message"], told
+        w.couriers.ndr_answer = RuntimeError("no answer")
+        await w.post(answer, again, expect=502)
+        assert len(await w.issues("delivery-failed")) == 1
+        w.couriers.ndr_answer = (True, "ok")
+        p = await w.post(answer, again)
+        assert w.couriers.ndr == (provider, p["awb"], "reattempt") and await w.issues("delivery-failed") == []
+        assert day in p["timeline"][-1]["note"], p["timeline"]
+        w.couriers.ndr_answer = (False, "Not now")
+        await w.post(answer, {"action": "return", "remark": "Refused", "by": "Ravi"}, expect=409)
+        assert len(await w.issues("delivery-failed")) == 1
+        await w.track(parcel_id, "Delivered")  # the courier moved it on: nothing left for staff
+        assert await w.issues("delivery-failed") == []
+        await w.post(answer, again, expect=409)
+        w.couriers.ndr_answer = (True, "ok")
 
 
 @case("lost: the shipping charge comes back, staff claim the goods, and the claim is owed to the shop")
@@ -1663,7 +1667,7 @@ async def _(w):
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     await w.post(f"{page}/it-1/failed-delivery", {"action": "reattempt", "by": "Ravi"}, expect=422)
     await w.post(f"{page}/it-1/failed-delivery", {"action": "reattempt", "reattempt_date": tomorrow, "by": "Ravi"})
-    assert w.couriers.ndr[1] == "reattempt"
+    assert w.couriers.ndr[2] == "reattempt"
 
 
 @case("the shop's tabs, search and summary add up")
@@ -1865,21 +1869,30 @@ async def _(w):
     assert (await w.post(f"/boutiques/{bid}/shipments/{s['id']}/cancel"))["status"] == "CANCELLED" and await b_wallet(w, bid) == (50000, 0)
 
 
-@case("boutique: a failed delivery it cannot answer itself is told to staff, with its name")
+@case("boutique: a failed delivery is answered for either courier; refused, staff are told with its name")
 async def _(w):
-    bid = await a_boutique(w, 50000)
-    for courier, number, told in (("Blue Dart", "BQ-F1", 1), ("Delhivery Surface", "BQ-F2", 1)):
+    bid, day = await a_boutique(w, 50000), (date.today() + timedelta(days=1)).isoformat()
+    for courier, provider, number in (("Blue Dart", "shiprocket", "BQ-F1"), ("Delhivery Surface", "ithink", "BQ-F2")):
         found = await options(w, bid)
         s = await w.post(f"/boutiques/{bid}/shipments", {**ORDER, "quote_id": found[courier]["quote_id"], "order_number": number})
+        page = f"/boutiques/{bid}/shipments/{s['id']}"
         w.couriers.readings[s["awb"]] = {"text": "Undelivered", "time": None}
-        await w.get(f"/boutiques/{bid}/shipments", refresh=True)
         await shipment_service.refresh(bid)
-        issues = await w.issues("delivery-failed")
-        assert len(issues) == told and "BQ-F1" in issues[0]["message"] and bid in issues[0]["message"], issues
-    first = next(x for x in (await shipment_service.repository.list_shipments(bid)) if x["order_number"] == "BQ-F1")
-    w.couriers.readings[first["awb"]] = {"text": "Delivered", "time": None}
-    await shipment_service.refresh(bid)
-    assert await w.issues("delivery-failed") == []
+        assert (await w.get(page))["can_retry_delivery"] and await w.issues("delivery-failed") == []
+        w.couriers.ndr_answer = (False, "NDR window closed")
+        await w.post(f"{page}/failed-delivery", {"action": "reattempt", "reattempt_date": day}, expect=400)
+        told = await w.issues("delivery-failed")
+        assert len(told) == 1 and number in told[0]["message"] and bid in told[0]["message"], told
+        w.couriers.ndr_answer = (True, "ok")
+        assert day in (await w.post(f"{page}/failed-delivery", {"action": "reattempt", "reattempt_date": day}))["message"]
+        assert w.couriers.ndr == (provider, s["awb"], "reattempt") and await w.issues("delivery-failed") == []
+        w.couriers.ndr_answer = RuntimeError("no answer")
+        await w.post(f"{page}/failed-delivery", {"action": "return", "remark": "Refused"}, expect=502)
+        assert len(await w.issues("delivery-failed")) == 1
+        w.couriers.readings[s["awb"]] = {"text": "Delivered", "time": None}
+        await shipment_service.refresh(bid)
+        assert await w.issues("delivery-failed") == []
+        w.couriers.ndr_answer = (True, "ok")
 
 
 @case("boutique: short of money, refused, timed out, lost: each ends right")

@@ -14,7 +14,7 @@ from src.inventory_app.partners import describe_error, names_a_partner, neutral
 from src.inventory_app.repository import utcnow
 from src.inventory_app.schemas import FINAL_STATUSES
 from src.logistics_app.schemas import QuoteQuery
-from src.wallet_app import rules
+from src.wallet_app import issues, rules
 from src.wallet_app.cod import cod_book
 from src.wallet_app.ledger import can_spend, ledger
 from src.wallet_app.money import rupees
@@ -51,7 +51,7 @@ def capabilities(parcel: Dict[str, Any], booking: Optional[Dict[str, Any]]) -> D
         "can_request_pickup": waiting and provider == "shiprocket" and bool(parcel.get("shipment_id")),
         "can_change_address": waiting and provider == "shiprocket" and bool(parcel.get("provider_order_id")),
         "can_mark_paid": labelled and provider == "ithink" and bool((booking or {}).get("cod_paise")),
-        "can_retry_delivery": state == BOOKED and status == "FAILED_ATTEMPT" and provider == "ithink",
+        "can_retry_delivery": state == BOOKED and status == "FAILED_ATTEMPT" and bool(parcel.get("awb")),
     }
 
 
@@ -252,10 +252,17 @@ class ParcelActions:
         if parcel["state"] != BOOKED or parcel["status"] != "FAILED_ATTEMPT":
             raise WalletError(409, "Only a parcel whose delivery failed can be retried or sent back.")
         if not capabilities(parcel, None)["can_retry_delivery"]:
-            raise WalletError(409, "This courier's failed deliveries are handled by ScaleEzy: contact ScaleEzy.")
-        done, answer = await self._asked(self.partners.failed_delivery(parcel["awb"], action, day, remark, phone, address))
+            raise WalletError(409, "This parcel has no tracking number: contact ScaleEzy.")
+        what = f"{parcel.get('dispatch_number') or parcel_id} of {client_id}, {parcel['provider']} {parcel['awb']}"
+        try:
+            done, answer = await self._asked(self.partners.failed_delivery(parcel["provider"], parcel["awb"], action, day, remark, phone, address))
+        except WalletError as exc:
+            await issues.answer_refused("parcel", parcel_id, what, exc.message)
+            raise
         if not done:
-            raise WalletError(409, f"The courier did not take it: {neutral(answer) or 'no reason given'}")
+            await issues.answer_refused("parcel", parcel_id, what, answer)
+            raise WalletError(409, f"The courier did not take it: {neutral(answer) or 'no reason given'}. ScaleEzy is told and will arrange it.")
+        await issues.answer_settled("parcel", parcel_id, by, "The courier took the answer")
         note = f"Asked the courier to deliver again on {day.isoformat()}" if action == "reattempt" else f"Asked the courier to send it back: {remark}"
         await self.rows.note_status(parcel_id, "FAILED_ATTEMPT", utcnow(), note, by)
         return await self.view(client_id, parcel_id)
