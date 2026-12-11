@@ -16,6 +16,7 @@ const TITLES: Record<string, string> = {
   'partner-empty': 'Our courier account is empty',
   'partner-login': 'A courier refuses our login',
   claim: 'Claim a lost parcel',
+  'delivery-failed': 'A delivery failed',
   'weight-dispute': 'Extra weight is disputed',
   'settle-wallet': 'A shop has left with money in its wallet',
   'books-differ': 'A wallet does not add up',
@@ -113,6 +114,8 @@ function actions(i: Issue, done: () => void): (HTMLElement | null)[] {
         save: async (_, m) => { await claimPaid({ kind, id } as Ref, m.amount); return 'Saved.'; },
       }, done))), settled];
     }
+    case 'delivery-failed':
+      return [link('See it', about.startsWith('shipment:') ? 'parcels/boutiques' : 'parcels/shops'), settled];
     case 'weight-dispute':
       return [link('Open', 'wallets/weight')];
     case 'settle-wallet':

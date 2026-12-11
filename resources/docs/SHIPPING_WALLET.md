@@ -50,6 +50,13 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 | Two parcels packed at the same second, money for one | One books, the other waits |
 | The same event, click or recharge twice | Counts once |
 
+**On the way**
+
+| Case | What happens |
+|---|---|
+| A delivery fails, and the shop can answer (`can_retry_delivery`) | The shop chooses: try again, or send it back |
+| A delivery fails at Shiprocket, which takes no answer from us | Staff are told (`delivery-failed`). It settles itself when the courier moves it on |
+
 **Paying online (Razorpay)**
 
 | Case | What happens |

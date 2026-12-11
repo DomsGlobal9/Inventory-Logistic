@@ -384,6 +384,8 @@ class ShipmentService:
         status = to_inventory_status(reading.get("text"))
         if status and status != shipment["status"] and RANK.get(status, -1) >= RANK.get(shipment["status"], 0):
             await wallet_service.on_status(("shipment", shipment["order_number"]), status, shipment["status"])
+            await issues.delivery_failed("shipment", shipment["order_number"], status, shipment["provider"], f"{shipment['order_number']} of "
+                                         f"boutique {shipment['boutique_id']}, Shiprocket {shipment['awb']} ({reading.get('remark') or reading.get('text')})")
             values.update(status=status, status_at=partner_time(reading.get("time")))
         await self.repository.update_shipment(shipment["id"], values)
 

@@ -28,6 +28,16 @@ async def close_issue(key: str, by: str = "system", note: Optional[str] = None) 
         return done.rowcount > 0
 
 
+async def delivery_failed(kind: str, ref_id: str, status: str, provider: str, what: str) -> None:
+    """Shiprocket takes no answer from us after a failed delivery, so the shop has no button: staff ring and arrange
+    it in Shiprocket's panel. Open while it stands at failed; whatever comes next settles it. `what` names the parcel."""
+    key = f"delivery-failed:{kind}:{ref_id}"
+    if status == "FAILED_ATTEMPT" and provider == "shiprocket":
+        await open_issue("delivery-failed", key, f"{what}. Agree a day with the customer, then answer it in Shiprocket's panel.")
+    else:
+        await close_issue(key, note=f"The courier says: {status.replace('_', ' ').lower()}")
+
+
 async def close_by_id(issue_id: int, by: str, note: Optional[str]) -> Optional[Dict[str, Any]]:
     async with get_engine().begin() as conn:
         await conn.execute(update(issues).where(and_(issues.c.id == issue_id, issues.c.state == "OPEN")).values(
