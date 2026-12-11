@@ -7,10 +7,11 @@ import {
   verifyRecharge,
 } from './api';
 import { CheckoutClosed, payWithCheckout } from './checkout';
+import { session } from '../core/session';
 import type { Recharge, RechargeState, StaffWallet, Transaction, TransactionKind, Wallet } from './types';
 
 // Staff actions are recorded with this name (the console has no sign-in of its own).
-const BY = 'Logistics console';
+const BY = 'Logistics console'; // the server writes who is signed in instead
 
 const KIND_TEXT: Record<TransactionKind, string> = {
   RECHARGE: 'Recharge',
@@ -93,7 +94,7 @@ function walletDetail(row: StaffWallet, onChanged: () => void): HTMLElement {
         message,
         chargingControl(wallet),
         rechargeForm(wallet),
-        adjustmentForm(),
+        session.isOwner() ? adjustmentForm() : null,
         tabs([
           { label: `Transactions (${transactions.length})`, render: () => transactionsTable(transactions) },
           { label: `Recharges (${recharges.length})`, render: () => rechargesTable(recharges, sync) },
@@ -139,7 +140,7 @@ function walletDetail(row: StaffWallet, onChanged: () => void): HTMLElement {
     const hint = wallet.enabled
       ? 'Each booking holds the price the boutique was shown, spends it once booked and gives it back if not booked or cancelled.'
       : 'Off: bookings work as before and nothing is taken from the wallet.';
-    return h('div', { class: 'actions' }, toggle, h('span', { class: 'muted' }, hint));
+    return h('div', { class: 'actions' }, session.isOwner() ? toggle : null, h('span', { class: 'muted' }, hint));
   }
 
   function rechargeForm(wallet: Wallet): HTMLElement {

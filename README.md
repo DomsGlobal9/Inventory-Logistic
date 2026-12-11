@@ -110,13 +110,33 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 - **Rotating a key:** set both keys (`old,new`), move callers to the new one, then remove the old one.
 - **Limits are kept in memory** and hold for one server process (run one; the Inventory worker needs that anyway).
   With several processes or servers, each counts on its own: move the counters to Redis then.
-- **Admin screen:** put a key in `frontend/.env.local` as `VITE_API_KEY=...`. It is built into the page,
-  so run the admin screen on your own machine only.
+- **Admin screen:** people sign in; see below. No key belongs in the page (`VITE_API_KEY` is gone: remove it from `frontend/.env.local`).
 - Keys are never logged; logs name a key by a short hash.
 
 ```bash
 python resources/tests/test_api_security.py   # offline: a stand-in app, no partner is called
+python resources/tests/test_staff_login.py    # offline: signing in, owners and staff
 ```
+
+### Signing in to the admin screen
+
+People sign in with an email and a password (`src/staff_app`). Two kinds: an **owner** may do everything; **staff** do the daily
+work, see wallets, and cannot change wallet money, settings or people. Owners add people on the **People** page.
+
+**The first owner**, once, on the server:
+
+| Setting | Meaning |
+|---|---|
+| `STAFF_FIRST_EMAIL` | Their email |
+| `STAFF_FIRST_PASSWORD` | At least 12 letters. Used once: they choose their own at the first sign-in. **Forgotten and no other owner?** Put a new value here and restart: that account is an owner again with the new password |
+
+- The address of the admin screen must be in `CORS_ORIGINS`.
+- A sign-in lasts 12 hours, in one browser tab. Signing out, a new password or being switched off ends it at once.
+- Five wrong passwords for an email from one address, and it has to wait (about 3 minutes for each next try).
+- Passwords are kept as scrypt and sign-ins as a hash, so the database opens nothing.
+- What a signed-in person does is written with **their** name: the server replaces whatever the page sends as `by`.
+- Servers keep using `X-API-Key`. A key is not a person: it cannot see or change the accounts.
+- On a development server without keys nobody signs in, as before.
 
 ### Logistics (all partners)
 

@@ -20,7 +20,14 @@ PROTECTED_PREFIX = "/api/v1/"
 # Razorpay's webhook is signed with RAZORPAY_WEBHOOK_SECRET (src/wallet_app), likewise.
 SIGNED_PATHS = {"/api/v1/inventory/events", "/api/v1/razorpay/webhook"}
 
-# Wallet money is added, taken and paid out here: only with a key from LOGISTICS_MONEY_KEYS.
+# Signing in to the admin page (src/staff_app): nobody has a key or a sign-in yet. Limited by address.
+SIGN_IN_PATHS = {("GET", "/api/v1/auth/state"), ("POST", "/api/v1/auth/login")}
+SIGN_IN_PER_MINUTE = 30
+# All a person may do before they have replaced the password we gave them.
+NEW_PASSWORD_PREFIX = "/api/v1/auth/"
+
+# Wallet money is added, taken and paid out here: only with a key from LOGISTICS_MONEY_KEYS,
+# or by an owner who is signed in (staff may look).
 MONEY_PREFIXES = ("/api/v1/staff/money/", "/api/v1/staff/wallets/")
 
 # Calls that spend money from a partner wallet: their own, much lower limit per key.

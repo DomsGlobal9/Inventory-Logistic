@@ -23,6 +23,13 @@ import { renderParcelsPage } from './inventory_app/parcels_page';
 import { renderStoresPage } from './inventory_app/stores_page';
 import { renderShopsPage } from './inventory_app/shops_page';
 import { renderWalletsPage } from './wallet_app/page';
+import { alertBox, button, errorBox } from './core/components';
+import { ApiError } from './core/http';
+import { session } from './core/session';
+import { getMe, getSignInState } from './staff_app/api';
+import { renderFirstPassword, renderLogin } from './staff_app/login_page';
+import { renderPeoplePage } from './staff_app/people_page';
+import type { Person } from './staff_app/types';
 
 interface Route {
   path: string;
@@ -30,10 +37,11 @@ interface Route {
   icon: IconName;
   group: string;
   render: () => HTMLElement;
+  ownersOnly?: boolean; // the server refuses the others too
 }
 
 // To add a page: create <name>_app/page.ts and register it here (the sidebar follows this order and grouping).
-const routes: Route[] = [
+const allRoutes: Route[] = [
   { group: 'Logistics', path: 'logistics/ship', label: 'Ship an order', icon: 'truck', render: renderShipPage },
   { group: 'Logistics', path: 'logistics/quotes', label: 'Compare rates', icon: 'scale', render: renderQuotesPage },
   { group: 'Logistics', path: 'pincode', label: 'Pincode lookup', icon: 'mapPin', render: renderPincodePage },
@@ -56,7 +64,12 @@ const routes: Route[] = [
   { group: 'iThink', path: 'ithink/rates', label: 'Pincode & rates', icon: 'tag', render: renderIThinkRatesPage },
   { group: 'iThink', path: 'ithink/remittance', label: 'COD remittance', icon: 'wallet', render: renderIThinkRemittancePage },
   { group: 'iThink', path: 'ithink/stores', label: 'Stores', icon: 'store', render: renderIThinkStorePage },
+  { group: 'ScaleEzy', path: 'staff/people', label: 'People', icon: 'users', render: renderPeoplePage, ownersOnly: true },
 ];
+
+// Nobody to manage without sign-ins (a development server).
+const mayOpen = (r: Route) => !r.ownersOnly || session.person()?.role === 'owner';
+let routes = allRoutes;
 
 const currentRoute = (): Route => routes.find((r) => `#/${r.path}` === location.hash) ?? routes[0];
 
@@ -66,7 +79,32 @@ const navGroups = (): NavGroup[] =>
     items: routes.filter((r) => r.group === title).map(({ path, label, icon }) => ({ path, label, icon })),
   }));
 
-export function mountApp(root: HTMLElement): void {
+/** Who is here? The app for someone signed in (or a development server without keys), else the sign-in. */
+export async function startApp(root: HTMLElement): Promise<void> {
+  const open = (person: Person, typed?: string) => {
+    session.setPerson(person);
+    if (person.must_change_password) root.replaceChildren(renderFirstPassword(person, (p) => open(p), typed));
+    else mountApp(root);
+  };
+  const ask = (ready: boolean) => {
+    document.title = 'Sign in · Scaleezy Logistics';
+    root.replaceChildren(renderLogin(ready, open));
+  };
+  root.replaceChildren(h('main', { class: 'gate' }, alertBox('info', 'Opening…')));
+  try {
+    const state = await getSignInState();
+    if (!state.sign_in_required) return mountApp(root);
+    if (!session.token()) return ask(state.ready);
+    open(await getMe());
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return; // the page is loading again, to the sign-in
+    root.replaceChildren(h('main', { class: 'gate' }, h('div', { class: 'stack' }, errorBox(error, 'The page could not be opened'),
+      button('Try again', { icon: 'refresh', onClick: () => void startApp(root) }))));
+  }
+}
+
+function mountApp(root: HTMLElement): void {
+  routes = allRoutes.filter(mayOpen);
   // No top bar: the sidebar holds the brand, navigation and Settings; only .content scrolls.
   const main = h('main', { class: 'content' });
   const layout = h('div', { class: 'layout' });

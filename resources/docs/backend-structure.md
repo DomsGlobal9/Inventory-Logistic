@@ -172,6 +172,16 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `booking_models.py`, `booking_repository.py` | Attempts, what booking knows about a parcel, the timeline |
 | `parcel_actions.py` | What a shop sees of its parcels and can do with them |
 
+## src/staff_app/
+
+| File | Purpose |
+|---|---|
+| `services.py` | Signing in and out, too many tries, owners and staff, the first account |
+| `passwords.py` | scrypt, temporary passwords, sign-in tokens |
+| `models.py`, `schemas.py`, `route.py` | `staff_users` and `staff_sessions`, shapes, `/api/v1/auth/...` |
+
+Every call passes `src/core/access_guard.py`, which accepts a key or a sign-in and decides what each may do.
+
 ## src/wallet_app/
 
 | File | Purpose |
@@ -208,13 +218,14 @@ Books couriers for parcels that ScaleEzy Inventory sends over. It has the five s
 | `tests/test_shipping_wallet.py` | The wallet, safe booking and online recharges: one test per case, offline |
 | `tests/test_boutique_wallet.py` | The CRM's wallet calls and Razorpay, offline |
 | `tests/test_real_connectors.py` | Booking through the real Shiprocket and iThink code; only the internet is faked |
+| `tests/test_staff_login.py` | Signing in to the admin page: one test per case, offline |
 | `tests/test_postal_code.py` | Pincode lookup |
 
 ## What is actually wrong
 
 Most serious first.
 
-1. **(Solved: API keys, and a separate key for money.) No sign-in on the API.** No route has any sign-in or permission check. The only protected route is the incoming Inventory events route, which checks a signature. `src/app.py` also allows requests from any website (`allow_origins=["*"]`). Anyone who can reach this server could book charged shipments, cancel orders and read the wallet balance. This is the urgent one if it is on the public internet.
+1. **(Solved: API keys, a separate key for money, and a sign-in for people.) No sign-in on the API.** No route has any sign-in or permission check. The only protected route is the incoming Inventory events route, which checks a signature. `src/app.py` also allows requests from any website (`allow_origins=["*"]`). Anyone who can reach this server could book charged shipments, cancel orders and read the wallet balance. This is the urgent one if it is on the public internet.
 2. **Item price is capped at ₹1.** `MAX_ITEM_PRICE = 1.0` in `src/config/order_config.py` is deliberate for testing, and `frontend/src/config/env_config.ts` has a matching limit. Both must be raised before real orders.
 3. **Large data files in git.** The 23 MB CSV and the 26 MB SQLite file hold the same data, and the app can rebuild the SQLite from the CSV. Tracking both makes the repository heavier with every change.
 4. **No database migrations.** `core/db.py` uses `create_all` at startup, which creates missing tables but does not change existing ones. Adding a column to a live table will not happen on its own. Alembic is not installed.

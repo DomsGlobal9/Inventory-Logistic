@@ -83,6 +83,7 @@ async def create_tables() -> None:
     import src.boutique_app.models  # noqa: F401
     import src.wallet_app.models  # noqa: F401
     import src.inventory_app.booking_models  # noqa: F401
+    import src.staff_app.models  # noqa: F401
     async with get_engine().begin() as conn:
         await conn.run_sync(metadata.create_all)
         await conn.run_sync(_add_missing_columns)
