@@ -21,7 +21,8 @@ const GROUPS: { title: string; rules: Rule[] }[] = [
   { title: 'Price of a parcel', rules: [
     { key: 'margin_paise', title: 'Our margin', says: "Added to the courier's price, for every parcel.", kind: 'money' },
     { key: 'gst_percent', title: 'GST', says: 'Percent added to the price.', kind: 'number' },
-    { key: 'partner_rate_includes_gst', title: "Couriers' prices include GST already", says: 'Ask the CA. If yes, GST is added only to our margin.', kind: 'choice', options: YES_NO },
+    { key: 'ithink_rate_includes_gst', title: "iThink's prices include GST", says: 'Checked on 11 December: yes. GST is then added only to our margin.', kind: 'choice', options: YES_NO },
+    { key: 'shiprocket_rate_includes_gst', title: "Shiprocket's prices include GST", says: 'Check a Shiprocket invoice. If yes, GST is added only to our margin.', kind: 'choice', options: YES_NO },
     { key: 'absorb_cap_paise', title: 'We pay extra, up to', says: 'When only a dearer courier takes the parcel. Above this, it waits for you on Today.', kind: 'money' },
     { key: 'return_percent', title: 'Price of a return', says: 'Percent of the way there, when the courier does not say.', kind: 'number' },
   ] },

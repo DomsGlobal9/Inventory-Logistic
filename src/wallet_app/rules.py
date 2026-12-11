@@ -69,23 +69,32 @@ async def margin_for(wallet_id: int, settings: Dict[str, Any]) -> int:
 
 # ---------- The price of a parcel ----------
 
-def gst_on(cost: int, margin: int, settings: Dict[str, Any]) -> int:
-    """The GST on this much: on our margin only when the partner's rate has GST in it already."""
-    return percent_of(margin + (0 if settings["partner_rate_includes_gst"] else cost), settings["gst_percent"])
+def has_gst(provider: Optional[str], settings: Dict[str, Any]) -> bool:
+    """This partner's amounts have GST in them already."""
+    return bool(settings.get(f"{provider}_rate_includes_gst"))
+
+
+def gst_on(cost: int, margin: int, provider: Optional[str], settings: Dict[str, Any]) -> int:
+    """The GST on this much: on our margin only when the partner's amount has GST in it already."""
+    return percent_of(margin + (0 if has_gst(provider, settings) else cost), settings["gst_percent"])
 
 
 def price(quote: Any, margin: int, settings: Dict[str, Any]) -> Dict[str, int]:
     """All the parts, in paise, of one courier option."""
     cost = to_paise(quote.rate)
-    gst = gst_on(cost, margin, settings)
+    gst = gst_on(cost, margin, quote.provider, settings)
     back = getattr(quote, "rto_charges", None)
     if back is None:  # the partner did not say: a share of the way there
-        forward = quote.freight_charge if quote.freight_charge is not None else quote.rate
-        back_cost = percent_of(to_paise(forward), settings["return_percent"])
+        if has_gst(quote.provider, settings):  # its freight alone leaves out GST and more: the rate without the COD fee
+            fee = to_paise(quote.cod_charges or 0)
+            forward = cost - fee - percent_of(fee, settings["gst_percent"])
+        else:
+            forward = to_paise(quote.freight_charge if quote.freight_charge is not None else quote.rate)
+        back_cost = percent_of(forward, settings["return_percent"])
     else:
         back_cost = to_paise(back)
     return {"cost_paise": cost, "margin_paise": margin, "gst_paise": gst, "price_paise": cost + margin + gst,
-            "return_paise": back_cost + gst_on(back_cost, 0, settings)}
+            "return_paise": back_cost + gst_on(back_cost, 0, quote.provider, settings)}
 
 
 # ---------- Prices shown ----------

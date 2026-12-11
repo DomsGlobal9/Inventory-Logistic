@@ -48,7 +48,7 @@ class Internet:
 
     def reset(self):
         self.sr_orders, self.it_orders = {}, {}
-        self.sr_rate, self.it_rate = "50.00", "42.00"
+        self.sr_rate, self.it_rate, self.it_freight = "50.00", "42.00", None
         self.password_ok, self.logins = True, 0
         self.sr_create = self.sr_assign = self.it_add = None  # a special answer for the next call
         self.sr_lost_after = False      # Shiprocket books, and the line drops
@@ -132,7 +132,7 @@ class Internet:
         bad = lambda message: httpx.Response(200, json={"status": "error", "status_code": 400, "html_message": message})  # noqa: E731
         if path == "/rate/check.json":
             return ok({"data": [{"logistic_name": "Delhivery", "service_type": "Surface", "prepaid": "Y", "cod": "Y", "pickup": "Y", "rate": self.it_rate,
-                                 "freight_charges": self.it_rate, "cod_charges": "0", "delivery_tat": "4"}], "edd_date": {"max_edd": "2026-12-15"}})
+                                 "freight_charges": self.it_freight or self.it_rate, "cod_charges": "0", "delivery_tat": "4"}], "edd_date": {"max_edd": "2026-12-15"}})
         if path == "/order/add.json":
             if self.it_add:
                 answer, self.it_add = self.it_add, None
@@ -341,6 +341,15 @@ async def _(w, net):
     assert len(net.sr_orders) == len(net.it_orders) == 1 and await w.wallet(shop) == (50000 - 7080 - 6136, 0)
 
 
+@case("iThink's real answer, GST in its rate: the shop's price has GST once")
+async def _(w, net):
+    await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    net.it_rate, net.it_freight, net.sr_rate = "148.73", 117.25, "247.22"
+    shop = await w.shop(50000)
+    p = await w.send(shop, "gs-1")
+    assert p["state"] == "BOOKED" and p["price_paise"] == 16053 and p["return_price_paise"] == 14873, p
+
+
 @case("a failed delivery is answered at Shiprocket in its own words; what it refuses is said, never taken as done")
 async def _(w, net):
     shop, day = await w.shop(50000), (date.today() + timedelta(days=1)).isoformat()
@@ -444,6 +453,8 @@ async def run_tests():
                 inventory.calls.clear()
                 shiprocket_auth_service._token = shiprocket_auth_service._refused = shiprocket_auth_service._refused_until = None
                 w = World(client, None, inventory, engine)
+                # The amounts in these tests were worked out with GST added to both partners' rates.
+                await w.post("/staff/money/settings", {"ithink_rate_includes_gst": False, "by": "test"}, method="PUT")
                 try:
                     await test(w, net)
                     from src.wallet_app.ledger import ledger

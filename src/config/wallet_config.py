@@ -14,7 +14,9 @@ DEFAULTS = {
     "enabled": False,
     "margin_paise": 1000,                 # added to the partner's rate, until a price rule says otherwise
     "gst_percent": 18,                    # to confirm with the CA
-    "partner_rate_includes_gst": False,   # True: GST is added on our margin only
+    # Is GST in the partner's rate already? Yes: GST is added on our margin only, or shops would pay it twice.
+    "ithink_rate_includes_gst": True,       # seen 11 Dec 2026: rate = (freight + 7.5% + COD fee) x 1.18, on every courier
+    "shiprocket_rate_includes_gst": False,  # its answer does not say: check an invoice
     "auto_extra_limit_paise": 10000,      # after the first recharge; a new wallet has 0
     "absorb_cap_paise": 3000,             # a dearer courier than the one priced: we pay up to this
     "min_recharge_paise": 50000,

@@ -135,7 +135,8 @@ export interface MoneySettings {
   enabled: boolean;
   margin_paise: number;
   gst_percent: number;
-  partner_rate_includes_gst: boolean;
+  ithink_rate_includes_gst: boolean;
+  shiprocket_rate_includes_gst: boolean;
   auto_extra_limit_paise: number;
   absorb_cap_paise: number;
   min_recharge_paise: number;

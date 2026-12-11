@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, select, update
 from sqlalchemy.exc import IntegrityError
+from src.boutique_app.models import boutique_shipments
 from src.config.wallet_config import WEIGHT_DISPUTE_DAYS
 from src.core.db import get_engine
 from src.inventory_app.models import parcels
@@ -50,6 +51,14 @@ async def with_names(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for row in rows:
         row["ref_name"] = names.get(row["ref_id"]) if row.get("ref_kind") == "parcel" else row.get("ref_id")
     return rows
+
+
+async def _provider_of(ref: Ref) -> Optional[str]:
+    """The partner that carries this parcel or shipment."""
+    query = (select(parcels.c.provider).where(parcels.c.parcel_id == ref[1]) if ref[0] == "parcel"
+             else select(boutique_shipments.c.provider).where(boutique_shipments.c.order_number == ref[1]))
+    async with get_engine().connect() as conn:
+        return (await conn.execute(query)).scalar()
 
 
 class WalletService:
@@ -300,7 +309,7 @@ class WalletService:
     async def weight_charge(self, ref: Ref, cost: int, charged_kg: str, packed_kg: Optional[str], proof_url: str, by: str) -> Dict[str, Any]:
         """The courier billed us for more weight. The shop pays the difference and sees the proof."""
         hold = await self._charged(ref)
-        amount = cost + rules.gst_on(cost, 0, await rules.current())
+        amount = cost + rules.gst_on(cost, 0, await _provider_of(ref), await rules.current())
         now = utcnow()
         try:
             async with get_engine().begin() as conn:

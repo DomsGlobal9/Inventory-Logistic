@@ -275,7 +275,8 @@ class SettingsChange(BaseModel):
     enabled: Optional[bool] = Field(None, description="Every shop and boutique pays from its wallet")
     margin_paise: Optional[int] = Field(None, ge=0, le=100000)
     gst_percent: Optional[float] = Field(None, ge=0, le=40)
-    partner_rate_includes_gst: Optional[bool] = None
+    ithink_rate_includes_gst: Optional[bool] = None
+    shiprocket_rate_includes_gst: Optional[bool] = None
     auto_extra_limit_paise: Optional[int] = Field(None, ge=0, le=MAX_PAISE)
     absorb_cap_paise: Optional[int] = Field(None, ge=0, le=100000)
     min_recharge_paise: Optional[int] = Field(None, ge=100, le=MAX_PAISE)
@@ -307,7 +308,7 @@ class RefundRequest(Because):
 
 
 class WeightCharge(BaseModel):
-    cost_paise: int = Field(..., gt=0, le=10_000_00, description="The extra the partner billed us")
+    cost_paise: int = Field(..., gt=0, le=10_000_00, description="The extra the partner billed us, as it stands on its bill (GST is added only where its rates have none)")
     charged_kg: str = Field(..., max_length=20)
     packed_kg: Optional[str] = Field(None, max_length=20)
     proof_url: str = Field(..., pattern=r"^https://", max_length=1000, description="The courier's photo or weight slip")

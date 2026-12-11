@@ -1095,12 +1095,43 @@ async def _(w):
     assert (await w.send(shop, "m-3"))["price_paise"] == 5500
 
 
-@case("GST: on rate and margin, or on our margin only when the partner's rate has GST in it")
+@case("GST: each courier partner by its own rule, on the price, the return and extra weight; iThink's rate has it, as it really answered")
 async def _(w):
-    shop = await w.shop(100000)
+    from src.config.wallet_config import DEFAULTS
+    assert DEFAULTS["ithink_rate_includes_gst"] is True and DEFAULTS["shiprocket_rate_includes_gst"] is False
+    shop = await w.shop(200000)
     assert (await w.send(shop, "g-1"))["price_paise"] == 4200 + 1000 + 936
-    await w.post("/staff/money/settings", {"partner_rate_includes_gst": True, "by": "Asha"}, method="PUT")
-    assert (await w.send(shop, "g-2"))["price_paise"] == 4200 + 1000 + 180
+    await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    # 11 Dec 2026, Hyderabad to Vijayawada. Prepaid: (117.25 + 7.5%) x 1.18 = 148.73. COD: (117.25 + 7.5% + 38) x 1.18 = 193.57.
+    for parcel_id, cod, rate, fee, price in (("g-2", 0, 148.73, 0, 16053), ("g-3", 1, 193.57, 38, 20537)):
+        w.couriers.rates = {"ithink": rate, "shiprocket": 247.22}
+        w.couriers.extra = {"ithink": {"freight_charge": 117.25, "cod_charges": fee}, "shiprocket": {"freight_charge": 247.22, "rto_charges": 213}}
+        p = await w.send(shop, parcel_id, cod=cod)
+        assert p["price_paise"] == price and p["return_price_paise"] == 14873, p  # back costs what the way there did, without the COD fee
+    _page, answer = await to_choose(w, shop, "g-4")
+    blue = named(answer, "Blue Dart")
+    assert blue["price_paise"] == 30352 and blue["return_price_paise"] == 25134, blue  # Shiprocket: GST is added, as before
+    extra = {"cost_paise": 5000, "charged_kg": "2", "proof_url": "https://proof.test/1.jpg", "by": "Asha"}
+    assert (await w.post("/staff/money/parcel/g-2/weight-charge", extra))["amount_paise"] == 5000  # iThink's bill has GST in it
+    await w.post(f"{_page}/book", {"price_id": blue["price_id"], "by": "Ravi"})
+    assert (await w.post("/staff/money/parcel/g-4/weight-charge", extra))["amount_paise"] == 5900
+    await w.post("/staff/money/settings", {"shiprocket_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    blue = named((await to_choose(w, shop, "g-5"))[1], "Blue Dart")
+    assert blue["price_paise"] == 24722 + 1180 and blue["return_price_paise"] == 21300, blue
+
+
+@case("GST: a boutique gets the same rule, and an extra weight charge on its shipment too")
+async def _(w):
+    await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    w.couriers.rates = {"ithink": 148.73, "shiprocket": 247.22}
+    bid = await a_boutique(w, 100000)
+    found = await options(w, bid)
+    assert found["Delhivery Surface"]["rate"] == 160.53 and found["Blue Dart"]["rate"] == 303.52, found
+    for courier, number, amount in (("Delhivery Surface", "BQ-G1", 5000), ("Blue Dart", "BQ-G2", 5900)):
+        await w.post(f"/boutiques/{bid}/shipments", {**ORDER, "quote_id": (await options(w, bid))[courier]["quote_id"], "order_number": number})
+        charged = await w.post(f"/staff/money/shipment/{number}/weight-charge", {"cost_paise": 5000, "charged_kg": "2", "by": "Asha",
+                                                                                "proof_url": "https://proof.test/1.jpg"})
+        assert charged["amount_paise"] == amount, charged
 
 
 @case("the same event twice: one hold, one charge, one courier")
@@ -2382,6 +2413,8 @@ async def run_tests(only=None):
                 couriers.reset()
                 inventory.calls.clear()
                 w = World(client, couriers, inventory, engine)
+                # The amounts in these tests were worked out with GST added to both partners' rates.
+                await w.post("/staff/money/settings", {"ithink_rate_includes_gst": False, "by": "test"}, method="PUT")
                 try:
                     await test(w)
                     await always_true(w)

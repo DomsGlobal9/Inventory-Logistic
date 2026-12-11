@@ -218,7 +218,9 @@ Starting values are in `src/config/wallet_config.py`. **The owner has not confir
 |---|---|---|
 | `enabled` | off | On = every shop and boutique pays from its wallet |
 | `margin_paise` | 1000 | ₹10 per parcel |
-| `gst_percent`, `partner_rate_includes_gst` | 18, no | **Ask the CA, and check whether the partners' rates have GST in them.** If they do and this stays "no", shops pay GST twice |
+| `gst_percent` | 18 | Ask the CA |
+| `ithink_rate_includes_gst` | yes | Seen in its answers on 11 December 2026: rate = (freight + 7.5% + COD fee) × 1.18. GST is added on our margin only |
+| `shiprocket_rate_includes_gst` | no | **Not known: check a Shiprocket invoice.** If its rates have GST in them and this stays "no", shops pay GST twice |
 | `auto_extra_limit_paise` | 10000 | After the first recharge; a new wallet has ₹0 |
 | `absorb_cap_paise` | 3000 | What we pay ourselves for a dearer courier |
 | `min_recharge_paise`, `low_wallet_paise` | 50000, 20000 | |
@@ -236,8 +238,8 @@ Starting values are in `src/config/wallet_config.py`. **The owner has not confir
 4. **Type in the iThink and bank balances** (`/accounts`), so the warnings and the safety check mean something.
 5. **Check with one real parcel, with the owner's yes:** that both partners find an order by our number (`_find`), and the exact
    words for "not enough balance" (`NO_BALANCE_WORDS`; today's are a guess, and a miss only means `NEEDS_ATTENTION`).
-6. **The first nights' "bill differs" lines:** if every parcel differs by about 18%, the partners' quotes have no GST in them and
-   their bills do. That answers the GST question above.
+6. **The first nights' "bill differs" lines:** if every Shiprocket parcel differs by about 18%, its quotes have no GST in them and
+   its bills do. That answers the GST question above.
 7. **`RATE_LIMIT_PER_MINUTE`** is 120 calls per key. Inventory's server sends every shop's screens with one key: raise it before
    the screens go live.
 8. **Razorpay:** the live keys, `RAZORPAY_ENVIRONMENT=live`, and the webhook with its secret (README). Without the webhook,

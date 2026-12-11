@@ -199,7 +199,7 @@ function openEntry(e: Entry, done: Done): void {
       button('Charge extra weight', { variant: 'secondary', onClick: () => {
         close();
         openForm({ title: 'Extra weight', intro: 'The courier weighed more than was packed. GST is added, and the client can say it is wrong.',
-          fields: [{ name: 'cost', label: 'The courier billed us', kind: 'money' }, { name: 'charged', label: 'They weighed (kg)', kind: 'number' }, { name: 'packed', label: 'Packed (kg)', kind: 'number', optional: true }, { name: 'proof', label: 'Link to their photo', hint: 'Starts with https://. The client sees it.' }],
+          fields: [{ name: 'cost', label: 'The courier billed us', kind: 'money', hint: "As it stands on the courier's bill." }, { name: 'charged', label: 'They weighed (kg)', kind: 'number' }, { name: 'packed', label: 'Packed (kg)', kind: 'number', optional: true }, { name: 'proof', label: 'Link to their photo', hint: 'Starts with https://. The client sees it.' }],
           submit: 'Charge the wallet', save: async (v, m) => { await chargeWeight(ref, m.cost, v.charged, v.packed || undefined, v.proof); return 'Charged.'; } }, done);
       } }))) : null), 'sm');
 }
