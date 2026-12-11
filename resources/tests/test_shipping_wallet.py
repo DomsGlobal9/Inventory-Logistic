@@ -1711,6 +1711,18 @@ async def _(w):
     assert (await w.get(f"/inventory/shops/{b}/parcels"))["total"] == 0 and (await w.parcel(a, "own-1"))["status"] == "BOOKED"
 
 
+@case("a parcel from before bookings were kept: the shop never reads what was written for our staff")
+async def _(w):
+    shop = await w.shop(50000)
+    await w.sql(parcels_table.insert().values(
+        parcel_id="old-1", client_id=shop, order_number="SO-000077", dispatch_number="DSP-000001", payload=parcel_event("e", "old-1")["payload"], state="NEEDS_ATTENTION",
+        problem="Store 'Main' (store ID 84ab) is not linked to a partner pickup address yet. Map it on the Store mapping page, then book again",
+        received_at=now(), updated_at=now()))
+    p = await w.parcel(shop, "old-1")
+    assert p["message"] == "This parcel is not booked yet. Book it again, or ask ScaleEzy for help." and p["can"]["can_book_again"], p
+    assert (await w.post(f"/inventory/shops/{shop}/parcels/old-1/book-again"))["state"] == "BOOKED"
+
+
 @case("label, handover sheet, pickup again, address, paid, failed delivery: each only when the courier can")
 async def _(w):
     shop = await w.shop(100000)

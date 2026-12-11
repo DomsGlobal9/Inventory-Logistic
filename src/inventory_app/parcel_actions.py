@@ -99,7 +99,8 @@ class ParcelActions:
         if state == WAITING_FOR_COURIER:
             message = booking.get("shop_message")  # why the last courier did not take it, if one was asked
         if state in (NEEDS_ATTENTION, WAITING_FOR_MONEY, WAITING_FOR_SCALEEZY, UNKNOWN):
-            message = booking.get("shop_message") or neutral(parcel.get("problem"))
+            # `problem` is for our staff. Only a parcel from before bookings were kept has no words for the shop.
+            message = booking.get("shop_message") or "This parcel is not booked yet. Book it again, or ask ScaleEzy for help."
         if state == WAITING_FOR_MONEY and not booking.get("price_changed") and free is not None and price:
             short = price["price_paise"] - free  # worked out now: part of the money may have come in since
             message = (f"Add {rupees(short)} or more to your shipping wallet to send this parcel." if short > 0

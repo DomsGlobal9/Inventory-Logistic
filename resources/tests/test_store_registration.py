@@ -196,6 +196,12 @@ async def _(w, p):
     assert s["status"] == "READY" and s["changing"] and "old address" in s["message"] and (await link(w)) == old, s
     await send(w, **MOVED)  # the hourly repeat
     assert len(p.sr) == len(p.it) == 2
+    new = next(r for r in (await w.get("/staff/stores", show="all"))["stores"] if r["status"] == "VERIFYING")
+    await w.post(f"/staff/stores/{new['id']}/ask-shop", {"by": "Asha", "reason": "The building has no number."})
+    s = await store(w)
+    assert s["status"] == "READY" and "needs a correction" in s["message"] and "no number" in s["message"], s  # Inventory's screen looks for these words
+    await send(w, **{**MOVED, "contact_name": "Meena"})
+    assert len(p.sr) == len(p.it) == 2
     p.approve()
     await later(w)
     s, l = await store(w), await link(w)
