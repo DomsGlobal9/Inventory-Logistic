@@ -37,6 +37,9 @@ companies, **Shiprocket** and **iThink**. They pay ScaleEzy from a wallet they f
 
 ## 3. GST
 
+**GST is part of each parcel's price, for every courier. None is added when a wallet is recharged.** (Razorpay's own fee on an online
+recharge has GST in it; a bank transfer has no fee.)
+
 GST is 18%. **It is added only where it is not inside the price already**, and that differs by courier company.
 
 | Hyderabad to Vijayawada, 0.7 kg, paid online | iThink (Xpressbees) | Shiprocket (Amazon Shipping) |
@@ -59,7 +62,9 @@ The same rule is used for:
 | A parcel that comes back | The same as the way there, without the cash-on-delivery fee. Our estimate: they do not tell us | Their return price + GST |
 | Extra weight found later | The amount on their bill | The amount on their bill + GST |
 
-Whether 18% is right, and how GST stands on the bills ScaleEzy gives its clients, is for the CA to say.
+"Cheapest" always means cheapest after GST, so the two companies are compared fairly. The same goes for the ₹30 we pay extra.
+
+Whether 18% is right, whether GST is due already when a client recharges (an advance), and how GST stands on the bills ScaleEzy gives its clients, is for the CA to say.
 
 ## 4. The wallet
 

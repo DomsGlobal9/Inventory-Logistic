@@ -107,6 +107,7 @@ class ShipmentService:
         await self.repository.save_quotes(rows, older_than=utcnow() - timedelta(days=1))
         if wallet:
             await rules.remember(wallet["id"], prices)
+            options.sort(key=lambda o: o["rate"])  # by our price: the partners' own rates are not alike, one has GST in it
         priced = [o for o in options if o["rate"] is not None]
         timed = [o for o in options if o["estimated_delivery_days"] is not None]
         partial = any(_field(r, "status") != "ok" for r in answer.get("providers") or [] if _field(r, "provider") in ready)

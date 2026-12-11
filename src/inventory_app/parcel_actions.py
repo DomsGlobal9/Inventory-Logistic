@@ -143,14 +143,14 @@ class ParcelActions:
         usable = {p for p, key in PICKUP_KEY.items() if pickup and pickup.get(key)}
         if not usable:
             raise WalletError(409, "ScaleEzy is setting up courier pickups for this store. You don't need to do anything.")
-        answer = await self.service.logistics.get_quotes(QuoteQuery(pickup_postcode=pickup["postcode"], **query))
+        answer, settings = await self.service.logistics.get_quotes(QuoteQuery(pickup_postcode=pickup["postcode"], **query)), await rules.current()
         options = sorted((q for q in answer["quotes"] if q.provider in usable and q.rate is not None
-                          and not (query.get("cod") and q.cod_available is False)), key=lambda q: q.rate)
+                          and not (query.get("cod") and q.cod_available is False)), key=lambda q: rules.real_cost(q, settings))
         if not options:
             if any(r.status != "ok" for r in answer["providers"] if r.provider in usable):
                 raise WalletError(503, NOT_ANSWERING)
             raise WalletError(409, f"No courier {'offers cash on delivery' if query.get('cod') else 'delivers'} to {query['delivery_postcode']}.")
-        settings, wallet = await rules.current(), await ledger.wallet_of(("shop", client_id))
+        wallet = await ledger.wallet_of(("shop", client_id))
         price = rules.price(options[0], await rules.margin_for(wallet["id"], settings), settings)
         price_id = rules.new_price_id()
         await rules.remember(wallet["id"], {price_id: price})

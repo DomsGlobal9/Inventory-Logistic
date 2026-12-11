@@ -144,7 +144,9 @@ class ParcelBooking:
             options = await self._options(prepared, pickup)
             hold = await self._hold(parcel, booking, options[0], settings, accept_price)
 
-        priced_on = hold["cost_paise"] if hold else to_paise(options[0].rate)
+        # Compared with GST on both sides. What was held, without our margin and the GST on it, is that courier's real cost.
+        priced_on = (hold["price_paise"] - hold["margin_paise"] - rules.percent_of(hold["margin_paise"], settings["gst_percent"]) if hold
+                     else rules.real_cost(options[0], settings))
         refused: Set[str] = {a["provider"] for a in tried if a["state"] == "REFUSED"}
         said = [f"{a['provider']}: {a['message']}" for a in tried if a["state"] == "REFUSED"]
         ours_empty = any(a["no_balance"] for a in tried)
@@ -152,7 +154,7 @@ class ParcelBooking:
             if quote.provider in refused:
                 continue
             cost = to_paise(quote.rate)
-            extra = cost - priced_on
+            extra = rules.real_cost(quote, settings) - priced_on
             if extra > settings["absorb_cap_paise"] and not booking["extra_approved"]:
                 raise Waiting(WAITING_FOR_SCALEEZY, f"The only courier left ({quote.provider} {quote.courier_name}) costs {rupees(extra)} more than the "
                               f"price the shop saw; we absorb up to {rupees(settings['absorb_cap_paise'])}. Approve the extra, or wait. "
@@ -248,11 +250,11 @@ class ParcelBooking:
 
     async def _quotes(self, prepared: PreparedParcel, pickup: Dict[str, Any]) -> tuple:
         """(every priced courier that can collect from this store, cheapest first; whether a partner did not answer)."""
-        usable = {p for p, key in PICKUP_KEY.items() if pickup.get(key)}
+        settings, usable = await rules.current(), {p for p, key in PICKUP_KEY.items() if pickup.get(key)}
         result = await self.service.logistics.get_quotes(prepared.quote_query())
         silent = any(r.status != "ok" for r in result["providers"] if r.provider in usable)
         found = sorted((q for q in result["quotes"] if q.rate is not None and q.provider in usable
-                        and not (prepared.cod and q.cod_available is False)), key=lambda q: q.rate)
+                        and not (prepared.cod and q.cod_available is False)), key=lambda q: rules.real_cost(q, settings))
         if found:
             return found, silent
         answers = "; ".join(f"{r.provider}: {r.status}{f' ({r.message})' if r.message else ''}" for r in result["providers"])

@@ -1120,6 +1120,40 @@ async def _(w):
     assert blue["price_paise"] == 24722 + 1180 and blue["return_price_paise"] == 21300, blue
 
 
+@case("GST: the cheapest is the one that costs least after GST, in the list, in the price, when we pick, and for a boutique")
+async def _(w):
+    await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    w.couriers.rates = {"shiprocket": 54, "ithink": 62}  # 54 + 18% = 63.72, so iThink's 62 is the cheaper one
+    shop = await w.shop(200000)
+    _page, answer = await to_choose(w, shop, "lo-1")
+    assert [(o["courier_name"], o["price_paise"], o["cheapest"]) for o in answer["options"]] == [("Delhivery Surface", 7380, True), ("Blue Dart", 7552, False)], answer
+    box = {"location_id": "84ab", "delivery_postcode": "520001", "weight": 0.7, "length": 35, "breadth": 30, "height": 6}
+    assert (await w.post(f"/inventory/shops/{shop}/shipping-price", box))["price_paise"] == 7380
+    p = await w.send(shop, "lo-2")
+    assert p["state"] == "BOOKED" and p["price_paise"] == 7380 and w.couriers.asked[-1][0] == "ithink", p
+    bid = await a_boutique(w, 50000)
+    quotes = await w.get(f"/boutiques/{bid}/quotes", delivery_postcode="560038", weight=0.5)
+    assert [o["rate"] for o in quotes["options"]] == [73.8, 75.52] and quotes["cheapest_quote_id"] == quotes["options"][0]["quote_id"], quotes
+    # The same courier at both: the one that costs less is kept, not the one whose number is lower.
+    w.couriers.rates = {"ithink": 62}
+    w.couriers.more = [Quote(provider="shiprocket", courier_id="43", courier_name="Delhivery Surface", rate=58)]
+    _page, answer = await to_choose(w, shop, "lo-3")
+    assert [o["price_paise"] for o in answer["options"]] == [7380], answer
+    await w.post(f"{_page}/book", {"price_id": answer["options"][0]["price_id"], "by": "Ravi"})
+    assert w.couriers.asked[-1][0] == "ithink"
+
+
+@case("GST: what we pay extra ourselves is counted with GST on both sides")
+async def _(w):
+    await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
+    shop = await w.shop(200000)
+    for n, (rate, state) in enumerate(((77, "BOOKED"), (79, "WAITING_FOR_SCALEEZY"))):  # 90.86 is 28.86 more than 62; 93.22 is 31.22 more
+        w.couriers.rates = {"shiprocket": rate, "ithink": 62}
+        w.couriers.plan["ithink"] = [("no", "Not serviceable")]
+        p = await w.send(shop, f"ex-{n}")
+        assert p["state"] == state and p["price_paise"] == 7380, p
+
+
 @case("GST: a boutique gets the same rule, and an extra weight charge on its shipment too")
 async def _(w):
     await w.post("/staff/money/settings", {"ithink_rate_includes_gst": True, "by": "Asha"}, method="PUT")
@@ -1453,12 +1487,14 @@ async def _(w):
     w.couriers.plan["ithink"] = [("no", "Pincode not serviceable")] * 2
     p = await w.send(shop, "cap-1")
     assert p["state"] == "WAITING_FOR_SCALEEZY" and len(w.couriers.asked) == 1
-    assert "₹31" in (await w.issues("waiting-for-us"))[0]["message"]
+    assert "₹36.58" in (await w.issues("waiting-for-us"))[0]["message"]  # ₹31 and the GST on it: what it really costs us more
     body = await w.post("/staff/money/parcels/cap-1/approve-extra", {"by": "Asha"})
     assert body["state"] == "BOOKED" and body["rate"] == 73 and await w.wallet(shop) == (50000 - 6136, 0)
-    w.couriers.rates = {"ithink": 42, "shiprocket": 72}  # exactly ₹30 more: absorbed
-    w.couriers.plan["ithink"] = [("no", "Pincode not serviceable")]
-    assert (await w.send(shop, "cap-2"))["state"] == "BOOKED"
+    # With GST: ₹49.56 against ₹79.56 is exactly ₹30 more, and absorbed; one paisa more is not.
+    for parcel_id, rate, state in (("cap-2", 67.42, "BOOKED"), ("cap-3", 67.43, "WAITING_FOR_SCALEEZY")):
+        w.couriers.rates = {"ithink": 42, "shiprocket": rate}
+        w.couriers.plan["ithink"] = [("no", "Pincode not serviceable")]
+        assert (await w.send(shop, parcel_id))["state"] == state, parcel_id
 
 
 @case("Shiprocket itself said it is empty: it is not even asked; low balances warn staff, and the warning goes away")

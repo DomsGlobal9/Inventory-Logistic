@@ -79,6 +79,12 @@ def gst_on(cost: int, margin: int, provider: Optional[str], settings: Dict[str, 
     return percent_of(margin + (0 if has_gst(provider, settings) else cost), settings["gst_percent"])
 
 
+def real_cost(quote: Any, settings: Dict[str, Any]) -> int:
+    """What this courier costs with GST, so two partners can be compared: one's rate may have GST in it, the other's not."""
+    cost = to_paise(quote.rate)
+    return cost + gst_on(cost, 0, quote.provider, settings)
+
+
 def price(quote: Any, margin: int, settings: Dict[str, Any]) -> Dict[str, int]:
     """All the parts, in paise, of one courier option."""
     cost = to_paise(quote.rate)
