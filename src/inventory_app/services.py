@@ -14,6 +14,7 @@ States: READY → BOOKING → BOOKED, or
   UNKNOWN               no clear answer from the partner: we keep asking until it is clear
   WAITING_FOR_MONEY     the shop's wallet is short: books by itself after a recharge
   WAITING_FOR_SCALEEZY  our own courier account is short: books by itself once we have recharged
+  WAITING_FOR_COURIER   sent with `choose_courier`: the shop looks at the prices, picks one and presses Book
   CANCELLED             unpacked before it was booked
 """
 import asyncio

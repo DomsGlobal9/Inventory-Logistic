@@ -325,6 +325,22 @@ async def _(w, net):
     assert net.standing() == [] and await w.wallet(shop) == (50000, 0)
 
 
+@case("the shop picks the courier: both partners' real answers become prices, and the dearer one it picks is the one booked")
+async def _(w, net):
+    shop = await w.shop(50000)
+    for n, pick in enumerate(("Blue Dart", "Delhivery Surface")):
+        p = await w.send(shop, f"pk-{n}", choose_courier=True)
+        assert p["state"] == "WAITING_FOR_COURIER" and len(net.sr_orders) + len(net.it_orders) == n
+        page = f"/inventory/shops/{shop}/parcels/pk-{n}"
+        options = (await w.get(f"{page}/prices"))["options"]
+        assert [(o["courier_name"], o["price_paise"], o["estimated_delivery_days"]) for o in options] == [
+            ("Delhivery Surface", 6136, 4), ("Blue Dart", 7080, 3)], options
+        assert options[1]["return_price_paise"] == 5251  # ₹44.50 + GST, from Shiprocket's own answer
+        p = await w.post(f"{page}/book", {"price_id": next(o["price_id"] for o in options if o["courier_name"] == pick), "by": "Ravi"})
+        assert p["state"] == "BOOKED" and p["can"]["has_label"], p
+    assert len(net.sr_orders) == len(net.it_orders) == 1 and await w.wallet(shop) == (50000 - 7080 - 6136, 0)
+
+
 @case("a failed delivery is answered at Shiprocket in its own words; what it refuses is said, never taken as done")
 async def _(w, net):
     shop, day = await w.shop(50000), (date.today() + timedelta(days=1)).isoformat()

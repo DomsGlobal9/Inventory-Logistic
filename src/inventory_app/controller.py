@@ -29,7 +29,7 @@ def to_http_exception(exc: Exception) -> HTTPException:
     if isinstance(exc, HTTPException):
         return exc
     if isinstance(exc, WalletError):
-        return HTTPException(status_code=exc.status, detail=exc.message)
+        return HTTPException(status_code=exc.status, detail={"message": exc.message, **exc.data} if exc.data else exc.message)
     if isinstance(exc, ParcelNotFoundError):
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     if isinstance(exc, ParcelBusyError):

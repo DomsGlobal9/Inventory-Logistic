@@ -115,7 +115,9 @@ class InventoryRepository:
                         "parcel_id": parcel_id, "client_id": batch.clientId, "event_id": event.id,
                         "order_number": _text(event.payload.get("order_number"), 60),
                         "dispatch_number": _text(event.payload.get("dispatch_number"), 60),
-                        "payload": event.payload, "state": "READY", "received_at": now, "updated_at": now,
+                        "payload": event.payload,
+                        "state": "WAITING_FOR_COURIER" if event.payload.get("choose_courier") is True else "READY",
+                        "received_at": now, "updated_at": now,
                     }, ["parcel_id"]))
                     if created.rowcount:
                         new_parcels.append(parcel_id)

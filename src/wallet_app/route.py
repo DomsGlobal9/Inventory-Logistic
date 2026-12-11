@@ -25,8 +25,8 @@ from src.wallet_app.money import to_paise
 from src.wallet_app.online import recharge_state
 from src.wallet_app.rules import WalletError
 from src.wallet_app.schemas import (
-    BalanceIn, Because, ByRequest, ClaimPaid, CloseIssue, ConfirmRecharge, Correction, DecideBooking, DecideWeight, DisputeRequest, FailedDeliveryRequest,
-    MarginRule, MoveMoney, OurRecharge, OwnerRef, Payout, PriceRequest, PriceView, RechargeRequest, RechargeView, RefundRequest, Settle, SettingsChange,
+    BalanceIn, Because, BookRequest, ByRequest, ClaimPaid, CloseIssue, ConfirmRecharge, Correction, DecideBooking, DecideWeight, DisputeRequest, FailedDeliveryRequest,
+    MarginRule, MoveMoney, OurRecharge, OwnerRef, ParcelPrices, Payout, PriceRequest, PriceView, RechargeRequest, RechargeView, RefundRequest, Settle, SettingsChange,
     ShopParcel, ShopParcelList, StaffRecharge, Statement, WalletChange, WalletView, WeightCharge, WeightView,
 )
 from src.wallet_app.services import wallet_service, with_names
@@ -115,7 +115,7 @@ async def summary(client_id: ClientId):
 
 @shop.get("/parcels", response_model=ShopParcelList, summary="The shop's parcels, newest first")
 async def parcels(client_id: ClientId,
-                  tab: Optional[Literal["to_fix", "being_booked", "to_hand_over", "on_the_way", "failed_attempts", "returning", "delivered"]] = None,
+                  tab: Optional[Literal["to_book", "to_fix", "being_booked", "to_hand_over", "on_the_way", "failed_attempts", "returning", "delivered"]] = None,
                   q: Annotated[Optional[str], Query(max_length=60, description="Order, dispatch or tracking number")] = None,
                   since: Optional[datetime] = None, until: Optional[datetime] = None, limit: Limit = 50, offset: Annotated[int, Query(ge=0)] = 0):
     return await call(actions.list(client_id, tab, q, since, until, limit, offset))
@@ -129,6 +129,16 @@ async def parcel(client_id: ClientId, parcel_id: ParcelId):
 @shop.post("/parcels/{parcel_id}/cancel", response_model=ShopParcel, summary="Cancel before pickup; the price comes back")
 async def cancel(client_id: ClientId, parcel_id: ParcelId, body: ByRequest):
     return await call(actions.cancel(client_id, parcel_id, body.by))
+
+
+@shop.get("/parcels/{parcel_id}/prices", response_model=ParcelPrices, summary="Every courier for a parcel waiting for one (free; asks the couriers)")
+async def prices(client_id: ClientId, parcel_id: ParcelId):
+    return await call(actions.prices(client_id, parcel_id))
+
+
+@shop.post("/parcels/{parcel_id}/book", response_model=ShopParcel, summary="Book the courier the shop picked (charged)")
+async def book(client_id: ClientId, parcel_id: ParcelId, body: BookRequest):
+    return await call(actions.book_chosen(client_id, parcel_id, body.price_id, body.by))
 
 
 @shop.post("/parcels/{parcel_id}/book-again", response_model=ShopParcel, summary="Try again after fixing the problem (charged)")

@@ -17,6 +17,7 @@ const FILTERS: { label: string; state: ParcelState | '' }[] = [
   { label: STATE_WORDS.UNKNOWN, state: 'UNKNOWN' },
   { label: STATE_WORDS.WAITING_FOR_MONEY, state: 'WAITING_FOR_MONEY' },
   { label: STATE_WORDS.WAITING_FOR_SCALEEZY, state: 'WAITING_FOR_SCALEEZY' },
+  { label: STATE_WORDS.WAITING_FOR_COURIER, state: 'WAITING_FOR_COURIER' },
   { label: STATE_WORDS.READY, state: 'READY' },
   { label: STATE_WORDS.BOOKED, state: 'BOOKED' },
 ];

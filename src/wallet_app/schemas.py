@@ -118,7 +118,33 @@ class PriceView(BaseModel):
     short_by_paise: int
 
 
+class CourierPrice(BaseModel):
+    price_id: str = Field(..., description="Send it to POST .../book: that courier, at this price")
+    courier_name: str
+    price_paise: int = Field(..., description="Everything included")
+    return_price_paise: int = Field(..., description="Charged only if the parcel comes back undelivered")
+    estimated_delivery_days: Optional[int] = None
+    cheapest: bool
+    fastest: bool
+    enough: bool = Field(..., description="The wallet can pay it now")
+    short_by_paise: int
+
+
+class ParcelPrices(BaseModel):
+    options: List[CourierPrice] = Field(..., description="Cheapest first")
+    partial: bool = Field(..., description="Some couriers did not answer: asking again may show more")
+    wallet_in_use: bool
+    can_spend_paise: int
+    valid_until: datetime
+
+
+class BookRequest(BaseModel):
+    price_id: str = Field(..., min_length=1, max_length=40)
+    by: str = Name
+
+
 class ParcelCan(BaseModel):
+    can_book: bool = Field(..., description="Show the prices (GET .../prices) and Book")
     can_cancel: bool
     can_book_again: bool
     must_accept_price: bool

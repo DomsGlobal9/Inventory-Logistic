@@ -543,6 +543,9 @@ Either way, parcels that waited for money book by themselves, oldest first, and 
 5. Print the label, `GET S/parcels/{id}/label`, and stick it on the box.
 6. The courier collects. It did not come: ask again, `POST S/parcels/{id}/pickup-request`.
 
+**Or the shop picks the courier** (Inventory sends `choose_courier: true`): after step 3 the parcel waits in the
+`to_book` tab. `GET S/parcels/{id}/prices` shows every courier, cheapest first; 💰 `POST S/parcels/{id}/book` books the one picked.
+
 ### D. Shop: a parcel that was not booked
 
 The list is `GET S/parcels?tab=to_fix`. `message` says what is wrong and `can` says which buttons to show.

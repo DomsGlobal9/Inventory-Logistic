@@ -75,6 +75,7 @@ class FakeCouriers:
     def reset(self):
         self.rates = {"shiprocket": 50, "ithink": 42}
         self.extra = {}          # more fields for a partner's quote
+        self.more = []           # more quotes
         self.plan = {p: [] for p in PARTNERS}
         self.orders = {}         # our number -> {provider, awb, id, cancelled}
         self.asked, self.cancels, self.down = [], [], set()
@@ -89,7 +90,7 @@ class FakeCouriers:
     async def get_quotes(self, query):
         quotes = [Quote(provider=p, courier_id="10" if p == "shiprocket" else "delhivery:surface",
                         courier_name="Blue Dart" if p == "shiprocket" else "Delhivery Surface", rate=r, estimated_delivery_days=3,
-                        cod_available=True, **self.extra.get(p, {})) for p, r in self.rates.items()]
+                        cod_available=True, **self.extra.get(p, {})) for p, r in self.rates.items()] + self.more
         return {"quotes": quotes, "providers": [
             ProviderResult(provider=p, status="ok" if p in self.rates else "timeout", duration_ms=1) for p in PARTNERS]}
 
@@ -205,6 +206,12 @@ class World:
         ok = expect if isinstance(expect, tuple) else (expect,)
         assert r.status_code in ok, (path, r.status_code, r.text)
         return r.json()
+
+    async def get_fails(self, path, code):
+        r = await self.c.get(API + path)
+        assert r.status_code == code, (path, r.status_code, r.text)
+        assert "hiprocket" not in r.text and "ithink" not in r.text.lower(), r.text
+        return str(r.json()["detail"])
 
     async def shop(self, balance=0, wallet=True, limit=None, both=True):
         """A shop with one store both partners collect from. `balance` in paise, given without a recharge."""
@@ -1679,7 +1686,7 @@ async def _(w):
     await w.track("ta-3", "Delivered")
     await w.send(shop, "ta-4", customer={"name": "M", "phone": "9848011122", "email": None, "address": {"text": "Road, Vijayawada 520001", "pincode": "520001"}})
     tabs = (await w.get(f"/inventory/shops/{shop}/shipping-summary"))["tabs"]
-    assert tabs == {"to_fix": 1, "being_booked": 0, "to_hand_over": 1, "on_the_way": 1, "failed_attempts": 0, "returning": 0, "delivered": 1}, tabs
+    assert tabs == {"to_book": 0, "to_fix": 1, "being_booked": 0, "to_hand_over": 1, "on_the_way": 1, "failed_attempts": 0, "returning": 0, "delivered": 1}, tabs
     page = f"/inventory/shops/{shop}/parcels"
     assert [p["parcel_id"] for p in (await w.get(page, tab="on_the_way"))["parcels"]] == ["ta-2"]
     assert [p["parcel_id"] for p in (await w.get(page, q="so_ta-3"))["parcels"]] == ["ta-3"]
@@ -1826,6 +1833,205 @@ async def _(w):
     assert await w.issues("books-differ") == []
 
 
+# ================= The shop chooses the courier, then presses Book =================
+
+async def to_choose(w, shop, parcel_id, **more):
+    """A packed parcel that waits for its shop to choose, and its prices."""
+    p = await w.send(shop, parcel_id, choose_courier=True, **more)
+    assert p["state"] == "WAITING_FOR_COURIER" and p["can"]["can_book"] and p["can"]["can_cancel"] and not p["can"]["can_book_again"], p
+    page = f"/inventory/shops/{shop}/parcels/{parcel_id}"
+    return page, await w.get(f"{page}/prices")
+
+
+def named(answer, name):
+    return next(o for o in answer["options"] if o["courier_name"] == name)
+
+
+@case("choose: the parcel waits unpriced; every courier is shown once, cheapest first; the one pressed is booked at its price")
+async def _(w):
+    w.couriers.extra = {"ithink": {"rto_charges": 30}}
+    w.couriers.more = [Quote(provider="shiprocket", courier_id="11", courier_name="DELHIVERY  surface", rate=45, estimated_delivery_days=3),
+                       Quote(provider="shiprocket", courier_id="12", courier_name="Xpress", rate=99, estimated_delivery_days=1),
+                       Quote(provider="shiprocket", courier_id="13", courier_name="No price", rate=None)]
+    shop = await w.shop(50000)
+    page, answer = await to_choose(w, shop, "ch-1")
+    assert w.couriers.asked == [] and await w.wallet(shop) == (50000, 0) and w.told("ch-1") == []
+    assert (await w.get(f"/inventory/shops/{shop}/shipping-summary"))["tabs"]["to_book"] == 1
+    assert [p["parcel_id"] for p in (await w.get(f"/inventory/shops/{shop}/parcels", tab="to_book"))["parcels"]] == ["ch-1"]
+    assert [(o["courier_name"], o["price_paise"], o["cheapest"], o["fastest"]) for o in answer["options"]] == [
+        ("Delhivery Surface", 6136, True, False), ("Blue Dart", 7080, False, False), ("Xpress", 12862, False, True)], answer
+    first = answer["options"][0]
+    assert first["return_price_paise"] == 3540 and first["enough"] and first["short_by_paise"] == 0 and not answer["partial"]
+    assert answer["wallet_in_use"] and answer["can_spend_paise"] == 50000 and answer["valid_until"]
+    assert "hiprocket" not in str(answer) and "ithink" not in str(answer).lower(), answer
+    await w.round()  # the worker never books it by itself
+    assert w.couriers.asked == []
+    w.couriers.rates["shiprocket"] = 60  # after it was shown
+    p = await w.post(f"{page}/book", {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+    assert p["state"] == "BOOKED" and p["price_paise"] == 7080 and p["paid"] and p["courier_name"] == "Blue Dart", p
+    assert [a[0] for a in w.couriers.asked] == ["shiprocket"] and await w.wallet(shop) == (50000 - 7080, 0) and w.told("ch-1") == ["BOOKED"]
+    assert next(iter(w.couriers.orders.values()))["request"].courier_id == "10"
+    for _n in range(2):  # pressed again, also with another price
+        await w.post(f"{page}/book", {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+    await w.post(f"{page}/book", {"price_id": first["price_id"], "by": "Ravi"}, expect=409)
+    await w.get_fails(f"{page}/prices", 409)
+    assert len(w.couriers.asked) == 1 and await w.wallet(shop) == (50000 - 7080, 0)
+
+
+@case("choose: an old price, another parcel's, another shop's or a made-up one books nothing")
+async def _(w):
+    other = await w.shop(50000)
+    other_page, _answer = await to_choose(w, other, "cp-0")
+    shop = await w.shop(50000)
+    page, answer = await to_choose(w, shop, "cp-1")
+    _page, second = await to_choose(w, shop, "cp-2")
+    shown = await w.post(f"/inventory/shops/{shop}/shipping-price", {"location_id": "84ab", "delivery_postcode": "520001", "weight": 0.7,
+                                                                     "length": 35, "breadth": 30, "height": 6})
+    for price_id in (second["options"][0]["price_id"], _answer["options"][0]["price_id"], shown["price_id"], "made-up"):
+        said = await w.post(f"{page}/book", {"price_id": price_id, "by": "Ravi"}, expect=409)
+        assert "prices again" in str(said), said
+    await w.post(f"/inventory/shops/{shop}/parcels/cp-0/book", {"price_id": _answer["options"][0]["price_id"], "by": "Ravi"}, expect=404)
+    await w.post(f"{page}/book", {"price_id": "", "by": "Ravi"}, expect=422)
+    await w.sql(update(price_quotes).values(created_at=now() - timedelta(minutes=31)))
+    await w.post(f"{page}/book", {"price_id": answer["options"][0]["price_id"], "by": "Ravi"}, expect=409)
+    assert w.couriers.asked == [] and await w.wallet(shop) == (50000, 0) and (await w.parcel(shop, "cp-1"))["state"] == "WAITING_FOR_COURIER"
+    again = await w.get(f"{page}/prices")
+    assert (await w.post(f"{page}/book", {"price_id": again["options"][0]["price_id"], "by": "Ravi"}))["state"] == "BOOKED"
+
+
+@case("choose: not enough money says how much is short, holds nothing, and waits for the shop even after a recharge")
+async def _(w):
+    shop = await w.shop(7000)
+    page, answer = await to_choose(w, shop, "cm-1")
+    dear = named(answer, "Blue Dart")
+    assert named(answer, "Delhivery Surface")["enough"] and not dear["enough"] and dear["short_by_paise"] == 80
+    said = (await w.post(f"{page}/book", {"price_id": dear["price_id"], "by": "Ravi"}, expect=409))["detail"]
+    assert said["short_by_paise"] == 80 and "₹0.80" in said["message"], said
+    p = await w.parcel(shop, "cm-1")
+    assert p["state"] == "WAITING_FOR_COURIER" and p["can"]["can_book"] and await w.wallet(shop) == (7000, 0) and w.couriers.asked == []
+    await w.recharge(w.wallet_id, 50000)
+    await w.round()
+    assert w.couriers.asked == []
+    assert (await w.post(f"{page}/book", {"price_id": dear["price_id"], "by": "Ravi"}))["state"] == "BOOKED"
+
+
+@case("choose: the courier refuses, in each way: the money is free, nobody else is asked, and the shop chooses again")
+async def _(w):
+    shop = await w.shop(50000)
+    for n, no in enumerate((("no", "Shiprocket: pincode is not serviceable"), ("no_left", "Not serviceable"), ("not_booked", "Not serviceable"))):
+        page, answer = await to_choose(w, shop, f"cr-{n}")
+        w.couriers.plan["shiprocket"] = [no]
+        asked, before = len(w.couriers.asked), await w.wallet(shop)
+        p = await w.post(f"{page}/book", {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+        assert p["state"] == "WAITING_FOR_COURIER" and "serviceable" in p["message"] and "hoose another courier" in p["message"], p
+        assert p["price_paise"] is None and not p["paid"] and await w.wallet(shop) == before
+        assert [a[0] for a in w.couriers.asked[asked:]] == ["shiprocket"]
+        await w.round()
+        assert len(w.couriers.asked) == asked + 1
+        answer = await w.get(f"{page}/prices")
+        p = await w.post(f"{page}/book", {"price_id": named(answer, "Delhivery Surface")["price_id"], "by": "Ravi"})
+        assert p["state"] == "BOOKED" and p["message"] is None and w.couriers.asked[-1][0] == "ithink"
+
+
+@case("choose: no answer from the courier: checked until clear, and only ever that courier")
+async def _(w):
+    shop = await w.shop(50000)
+    page, answer = await to_choose(w, shop, "cu-1")
+    w.couriers.plan["shiprocket"] = ["timeout_booked"]
+    pressed = {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"}
+    assert (await w.post(f"{page}/book", pressed))["state"] == "UNKNOWN" and await w.wallet(shop) == (50000, 7080)
+    assert (await w.post(f"{page}/book", pressed))["state"] == "UNKNOWN"  # pressed again: the same parcel, not a second one
+    await w.check_now("cu-1")
+    await w.round()
+    assert (await w.parcel(shop, "cu-1"))["state"] == "BOOKED" and len(w.couriers.asked) == 1 and await w.wallet(shop) == (42920, 0)
+    page, answer = await to_choose(w, shop, "cu-2")
+    w.couriers.plan["shiprocket"] = ["timeout_lost"] * 3
+    await w.post(f"{page}/book", {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+    for _n in range(3):
+        await w.age_attempts("cu-2", minutes=6)
+        await w.round()
+    p = await w.parcel(shop, "cu-2")
+    assert p["state"] == "WAITING_FOR_COURIER" and p["message"] and await w.wallet(shop) == (42920, 0), p
+    assert {a[0] for a in w.couriers.asked} == {"shiprocket"}
+
+
+@case("choose: the server stops right after Book was pressed: the courier that was chosen is booked, once")
+async def _(w):
+    shop = await w.shop(50000)
+    page, answer = await to_choose(w, shop, "cs-1")
+    real, inventory_service.booking.run = inventory_service.booking.run, None
+    try:
+        await w.c.post(f"{API}{page}/book", json={"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+    finally:
+        inventory_service.booking.run = real
+    assert (await w.parcel(shop, "cs-1"))["state"] == "BOOKING" and w.couriers.asked == []
+    await w.sql(update(parcels_table).values(updated_at=now() - timedelta(minutes=6)))
+    await w.round()
+    p = await w.parcel(shop, "cs-1")
+    assert p["state"] == "BOOKED" and p["courier_name"] == "Blue Dart" and await w.wallet(shop) == (42920, 0), p
+
+
+@case("choose: our own account is empty: it waits for us; the shop may choose again, and after a day it has to")
+async def _(w):
+    shop = await w.shop(50000)
+    for n in range(2):
+        page, answer = await to_choose(w, shop, f"ce-{n}")
+        w.couriers.plan["shiprocket"] = [("no", "Insufficient wallet balance")]
+        p = await w.post(f"{page}/book", {"price_id": named(answer, "Blue Dart")["price_id"], "by": "Ravi"})
+        assert p["state"] == "WAITING_FOR_SCALEEZY" and p["can"]["can_book_again"] and await w.wallet(shop) == (50000, 7080), p
+        assert len(await w.issues("waiting-for-us")) == 1
+        if n:
+            await w.sql(update(parcel_bookings).values(waiting_since=now() - timedelta(hours=25)))
+            await w.round()
+            p = await w.parcel(shop, f"ce-{n}")
+            assert "hoose" in p["message"], p
+        else:
+            p = await w.post(f"{page}/book-again")
+        assert p["state"] == "WAITING_FOR_COURIER" and await w.wallet(shop) == (50000, 0) and await w.issues("waiting-for-us") == [], p
+    assert [a[0] for a in w.couriers.asked] == ["shiprocket"] * 2
+
+
+@case("choose: cancelled while it waits; a cancelled one is never booked")
+async def _(w):
+    shop = await w.shop(50000)
+    page, answer = await to_choose(w, shop, "cc-1")
+    await w.post(f"{page}/cancel", {"by": "Ravi"})
+    assert w.told("cc-1") == ["CANCELLED"]
+    await w.post(f"{page}/book", {"price_id": answer["options"][0]["price_id"], "by": "Ravi"}, expect=409)
+    await w.post("/inventory/parcels/cc-1/book-again", expect=409)
+    assert w.couriers.asked == [] and await w.wallet(shop) == (50000, 0)
+
+
+@case("choose: no pickup yet, a bad address, a partner down, cash on delivery, and a shop without a wallet")
+async def _(w):
+    shop = await w.shop(50000)
+    p = await w.send(shop, "cx-1", choose_courier=True, pickup={"location_id": "new", "name": "Second Store"})
+    page = f"/inventory/shops/{shop}/parcels/cx-1"
+    assert p["state"] == "WAITING_FOR_COURIER"
+    assert "setting up courier pickups for Second Store" in await w.get_fails(f"{page}/prices", 409)
+    await w.post(f"/inventory/shops/{shop}/pickups/new", {"name": "Second Store", "postcode": "500001", "ithink_warehouse_id": 95}, method="PUT")
+    answer = await w.get(f"{page}/prices")
+    assert [o["courier_name"] for o in answer["options"]] == ["Delhivery Surface"] and not answer["partial"]
+    await w.send(shop, "cx-2", choose_courier=True, customer={"name": "M", "phone": "9848011122", "address": {"text": "No pin here"}})
+    assert "PIN code" in await w.get_fails(f"/inventory/shops/{shop}/parcels/cx-2/prices", 409)
+    w.couriers.rates = {"shiprocket": 50}
+    _page, answer = await to_choose(w, shop, "cx-3")
+    assert answer["partial"] and len(answer["options"]) == 1
+    w.couriers.rates = {}
+    await w.get_fails(f"{_page}/prices", 503)
+    w.couriers.rates = {"shiprocket": 50, "ithink": 42}
+    w.couriers.more = [Quote(provider="ithink", courier_id="x", courier_name="Prepaid only", rate=20, cod_available=False)]
+    _page, answer = await to_choose(w, shop, "cx-4", cod=1)
+    assert [o["courier_name"] for o in answer["options"]] == ["Delhivery Surface", "Blue Dart"]
+    await w.post(f"{_page}/book", {"price_id": answer["options"][0]["price_id"], "by": "Ravi"})
+    assert (await w.get(f"/inventory/shops/{shop}/cod"))["expected_paise"] == 100
+    free = await w.shop(wallet=False)
+    _page, answer = await to_choose(w, free, "cx-5")
+    assert not answer["wallet_in_use"] and all(o["enough"] and o["short_by_paise"] == 0 for o in answer["options"])
+    assert (await w.post(f"{_page}/book", {"price_id": answer["options"][-1]["price_id"], "by": "Ravi"}))["state"] == "BOOKED"
+    assert w.couriers.asked[-1][0] == "shiprocket" and await w.wallet(free) == (0, 0)
+
+
 # ================= Boutiques: the same wallet, the same rules =================
 
 ADDRESS = {"contact_name": "Jyoti", "phone": "9876543210", "email": "studio@lakshmi.example", "address": "Shop 12, Road No 3", "city": "Hyderabad",
@@ -1958,6 +2164,31 @@ async def _(w):
 
 
 # ================= At the same moment (real row locks) =================
+
+@together("choose: two couriers pressed five times each at once: one is booked, and charged once")
+async def _(w):
+    for n in range(5):
+        shop = await w.shop(100000)
+        page, answer = await to_choose(w, shop, f"cb-{n}")
+        asked = len(w.couriers.asked)
+        answers = await asyncio.gather(*(w.c.post(f"{API}{page}/book", json={"price_id": o["price_id"], "by": "Ravi"})
+                                         for o in answer["options"] * 5))
+        assert {r.status_code for r in answers} <= {200, 409}, [r.text for r in answers]
+        p = await w.parcel(shop, f"cb-{n}")
+        assert p["state"] == "BOOKED" and len(w.couriers.asked) == asked + 1 and await w.wallet(shop) == (100000 - p["price_paise"], 0)
+
+
+@together("choose: Book and Cancel pressed at the same moment: never both")
+async def _(w):
+    for n in range(8):
+        shop = await w.shop(50000)
+        page, answer = await to_choose(w, shop, f"cz-{n}")
+        await asyncio.gather(w.c.post(f"{API}{page}/book", json={"price_id": answer["options"][0]["price_id"], "by": "Ravi"}),
+                             w.c.post(f"{API}{page}/cancel", json={"by": "Ravi"}))
+        p, balance = await w.parcel(shop, f"cz-{n}"), await w.wallet(shop)
+        assert (p["state"], p["status"], balance) in (("BOOKED", "BOOKED", (43864, 0)), ("BOOKED", "CANCELLED", (50000, 0)),
+                                                      ("CANCELLED", "CANCELLED", (50000, 0))), (p, balance)
+
 
 @together("two parcels packed at the same second, money for one: one books, one waits")
 async def _(w):

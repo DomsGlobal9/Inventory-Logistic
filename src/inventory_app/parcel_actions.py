@@ -3,30 +3,32 @@
 import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
-from src.config.wallet_config import COD_LATE_DAYS, REMIND_AFTER_DAYS
+from src.config.wallet_config import COD_LATE_DAYS, PRICE_VALID_MINUTES, REMIND_AFTER_DAYS
 from src.core.db import get_engine
 from src.inventory_app.booking import (
     BOOK_AGAIN, BOOKED, BOOKING, CANCELLED, CHECKING, NEEDS_ATTENTION, NOT_ANSWERING, PICKUP_KEY, UNKNOWN, WAITING_FOR_MONEY,
-    WAITING_FOR_SCALEEZY,
+    WAITING_FOR_COURIER, WAITING_FOR_SCALEEZY, chooses,
 )
-from src.inventory_app.parcel_mapper import customer_pincode, read_payload
+from src.inventory_app.parcel_mapper import ParcelProblem, customer_pincode, read_payload
 from src.inventory_app.partners import describe_error, names_a_partner, neutral
 from src.inventory_app.repository import utcnow
 from src.inventory_app.schemas import FINAL_STATUSES
 from src.logistics_app.schemas import QuoteQuery
 from src.wallet_app import issues, rules
 from src.wallet_app.cod import cod_book
-from src.wallet_app.ledger import can_spend, ledger
+from src.wallet_app.ledger import NotEnoughMoney, can_spend, ledger
 from src.wallet_app.money import rupees
 from src.wallet_app.rules import WalletError
 from src.wallet_app.services import wallet_service
 
 logger = logging.getLogger(__name__)
 
+NOT_SENT = (*BOOK_AGAIN, WAITING_FOR_COURIER)  # nothing is at a courier yet: it can simply be stopped
 ON_THE_WAY = ("PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY")
 WITH_LABEL = (BOOKED, *ON_THE_WAY, "FAILED_ATTEMPT")
 # The shop's tabs: which states / statuses each one holds.
 TABS = {
+    "to_book": {"states": (WAITING_FOR_COURIER,)},
     "to_fix": {"states": (NEEDS_ATTENTION, WAITING_FOR_MONEY)},
     "being_booked": {"states": ("READY", BOOKING, UNKNOWN, WAITING_FOR_SCALEEZY)},
     "to_hand_over": {"states": (BOOKED,), "statuses": (BOOKED,)},
@@ -43,7 +45,8 @@ def capabilities(parcel: Dict[str, Any], booking: Optional[Dict[str, Any]]) -> D
     waiting = state == BOOKED and status == BOOKED
     labelled = state == BOOKED and bool(parcel.get("awb")) and status in WITH_LABEL
     return {
-        "can_cancel": waiting or state in BOOK_AGAIN,
+        "can_book": state == WAITING_FOR_COURIER,
+        "can_cancel": waiting or state in NOT_SENT,
         "can_book_again": state in (NEEDS_ATTENTION, WAITING_FOR_MONEY, WAITING_FOR_SCALEEZY) and not (booking or {}).get("price_changed"),
         "must_accept_price": state == WAITING_FOR_MONEY and bool((booking or {}).get("price_changed")),
         "has_label": labelled,
@@ -91,8 +94,10 @@ class ParcelActions:
     @staticmethod
     def _view(parcel: Dict[str, Any], booking: Optional[Dict[str, Any]], hold: Optional[Dict[str, Any]], free: Optional[int]) -> Dict[str, Any]:
         booking = booking or {}
-        price = hold or booking.get("price") or {}
         state, message = parcel["state"], None
+        price = {} if state == WAITING_FOR_COURIER else hold or booking.get("price") or {}
+        if state == WAITING_FOR_COURIER:
+            message = booking.get("shop_message")  # why the last courier did not take it, if one was asked
         if state in (NEEDS_ATTENTION, WAITING_FOR_MONEY, WAITING_FOR_SCALEEZY, UNKNOWN):
             message = booking.get("shop_message") or neutral(parcel.get("problem"))
         if state == WAITING_FOR_MONEY and not booking.get("price_changed") and free is not None and price:
@@ -156,6 +161,59 @@ class ParcelActions:
                 "wallet_in_use": in_use, "can_spend_paise": free, "enough": not in_use or free >= price["price_paise"],
                 "short_by_paise": max(price["price_paise"] - free, 0) if in_use else 0}
 
+    # ================= The shop picks the courier =================
+
+    async def prices(self, client_id: str, parcel_id: str) -> Dict[str, Any]:
+        """Every courier for a parcel that waits for one, with its final price."""
+        parcel = await self.own(client_id, parcel_id)
+        if parcel["state"] != WAITING_FOR_COURIER:
+            raise WalletError(409, "This parcel is not waiting for a courier any more.")
+        try:
+            quotes, partial = await self.booking.choices(parcel)
+        except ParcelProblem as problem:
+            raise WalletError(503 if problem.shop == NOT_ANSWERING else 409, problem.shop) from problem
+        settings, wallet = await rules.current(), await ledger.wallet_of(("shop", client_id))
+        margin, free = await rules.margin_for(wallet["id"], settings), can_spend(wallet, settings["auto_extra_limit_paise"])
+        in_use = await wallet_service.enforced(("shop", client_id))
+        fastest = min((q.estimated_delivery_days for q in quotes if q.estimated_delivery_days is not None), default=None)
+        kept, options = {}, []
+        for quote in quotes:
+            price_id, price = rules.new_price_id(), rules.price(quote, margin, settings)
+            kept[price_id] = {**price, "price_id": price_id, "parcel_id": parcel_id,
+                              "courier": quote.model_dump(include={"provider", "courier_id", "courier_name", "rate"})}
+            short = max(price["price_paise"] - free, 0) if in_use else 0
+            options.append({"price_id": price_id, "courier_name": neutral(quote.courier_name) or "Courier", "price_paise": price["price_paise"],
+                            "return_price_paise": price["return_paise"], "estimated_delivery_days": quote.estimated_delivery_days,
+                            "cheapest": not options, "fastest": fastest is not None and quote.estimated_delivery_days == fastest,
+                            "enough": not short, "short_by_paise": short})
+            if options[-1]["fastest"]:
+                fastest = None  # one only: the cheapest of the fastest
+        until = utcnow() + timedelta(minutes=PRICE_VALID_MINUTES)
+        await rules.remember(wallet["id"], kept)
+        return {"options": options, "partial": partial, "wallet_in_use": in_use, "can_spend_paise": free, "valid_until": until}
+
+    async def book_chosen(self, client_id: str, parcel_id: str, price_id: str, by: str) -> Dict[str, Any]:
+        """Book the courier behind this price, and no other. Pressed twice books once."""
+        parcel = await self.own(client_id, parcel_id)
+        if parcel["state"] == WAITING_FOR_COURIER:
+            wallet = await ledger.wallet_of(("shop", client_id))
+            price = await rules.shown(price_id, wallet["id"])
+            if not price or price.get("parcel_id") != parcel_id:
+                raise WalletError(409, "These prices are too old. Look at the prices again, then book.")
+            if await self.booking.claim(parcel, {**price, "chosen_by": by}):
+                try:
+                    await self.booking.hold_chosen(parcel, price, await rules.current())
+                except NotEnoughMoney as short:
+                    await self.booking.back_to_choice(parcel, BOOKING, None, by)
+                    raise WalletError(409, f"Add {rupees(short.short_by)} or more to your shipping wallet to book this courier.",
+                                      {"short_by_paise": short.short_by}) from short
+                await self.booking.run(parcel, came_from=WAITING_FOR_COURIER)
+                await self.service.send_due_updates(parcel_id)
+                return await self.view(client_id, parcel_id)
+        if ((await self.rows.booking(parcel_id) or {}).get("price") or {}).get("price_id") != price_id or parcel["state"] == CANCELLED:
+            raise WalletError(409, "This parcel is not waiting for a courier any more.")
+        return await self.view(client_id, parcel_id)  # pressed twice
+
     # ================= Doing =================
 
     async def _asked(self, call) -> Any:
@@ -178,7 +236,7 @@ class ParcelActions:
         parcel = await self.own(client_id, parcel_id)
         if CANCELLED in (parcel["state"], parcel.get("status")):
             return await self.view(client_id, parcel_id)  # pressed twice
-        if parcel["state"] in BOOK_AGAIN:
+        if parcel["state"] in NOT_SENT:
             await self._drop(parcel, by)
         elif parcel["state"] == BOOKED and parcel["status"] == BOOKED:
             done, remark = await self._asked(self.partners.cancel(parcel["provider"], parcel.get("awb"), parcel.get("provider_order_id")))
@@ -195,7 +253,7 @@ class ParcelActions:
     async def _drop(self, parcel: Dict[str, Any], by: str) -> None:
         parcel_id, now = parcel["parcel_id"], utcnow()
         async with get_engine().begin() as conn:
-            if not await self.rows.move(parcel_id, BOOK_AGAIN, CANCELLED, conn, problem=None, status=CANCELLED, status_at=now):
+            if not await self.rows.move(parcel_id, NOT_SENT, CANCELLED, conn, problem=None, status=CANCELLED, status_at=now):
                 raise WalletError(409, "This parcel is being booked right now. Try again in a minute.")
             await ledger.release(("parcel", parcel_id), "Unpacked before it was booked", by, conn)
             await self.rows.note_status(parcel_id, CANCELLED, now, "Not sent", by, conn)
@@ -208,7 +266,10 @@ class ParcelActions:
         return await self.view(client_id, parcel_id)
 
     async def book_again(self, client_id: str, parcel_id: str) -> Dict[str, Any]:
-        await self._allowed(client_id, parcel_id, "can_book_again", "This parcel is not waiting to be booked again.")
+        parcel = await self._allowed(client_id, parcel_id, "can_book_again", "This parcel is not waiting to be booked again.")
+        if chooses(parcel):
+            await self.booking.back_to_choice(parcel, parcel["state"], None)
+            return await self.view(client_id, parcel_id)
         await self.service.book(parcel_id, again=True)
         return await self.view(client_id, parcel_id)
 

@@ -11,7 +11,7 @@ ParcelStatus = Literal[
 FINAL_STATUSES = {"DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"}
 
 ParcelState = Literal["READY", "BOOKING", "BOOKED", "NEEDS_ATTENTION", "UNKNOWN", "WAITING_FOR_MONEY",
-                      "WAITING_FOR_SCALEEZY", "CANCELLED"]
+                      "WAITING_FOR_SCALEEZY", "WAITING_FOR_COURIER", "CANCELLED"]
 
 
 # ---------- Events from Inventory (POST /inventory/events) ----------
@@ -111,6 +111,7 @@ class ParcelReady(BaseModel):
     sub_total: Optional[float] = None
     package: ParcelPackage
     shipping_price_id: Optional[str] = Field(None, description="`price_id` of the price shown at packing (POST .../shipping-price)")
+    choose_courier: bool = Field(False, description="true: nothing is booked until the shop picks a price (GET .../prices, POST .../book)")
     packed_by: Optional[str] = None
     packed_at: Optional[str] = None
 

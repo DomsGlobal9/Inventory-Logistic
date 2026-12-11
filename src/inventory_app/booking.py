@@ -10,6 +10,9 @@ One booking, step by step:
       no answer  -> UNKNOWN: the money stays set aside, nobody else is asked, and `settle` asks that
                     partner for our number until it is clear.
 
+A parcel sent with `choose_courier` is booked only with the courier its shop picked: step 3 asks that one,
+and a clear no takes the parcel back to the shop (WAITING_FOR_COURIER), never to another courier.
+
 A server that stops in the middle leaves the parcel in BOOKING with the attempt saved: `settle`
 treats it the same way. An attempt that was never saved was never sent.
 """
@@ -43,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 READY, BOOKING, BOOKED, NEEDS_ATTENTION, UNKNOWN = "READY", "BOOKING", "BOOKED", "NEEDS_ATTENTION", "UNKNOWN"
 WAITING_FOR_MONEY, WAITING_FOR_SCALEEZY, CANCELLED = "WAITING_FOR_MONEY", "WAITING_FOR_SCALEEZY", "CANCELLED"
+WAITING_FOR_COURIER = "WAITING_FOR_COURIER"  # the shop picks a price first (`choose`)
 # States a person (or a recharge) can book from. Never BOOKING or UNKNOWN: that is how a parcel gets two couriers.
 BOOK_AGAIN = (READY, NEEDS_ATTENTION, WAITING_FOR_MONEY, WAITING_FOR_SCALEEZY)
 
@@ -70,6 +74,11 @@ def our_number(parcel: Dict[str, Any]) -> str:
     seen = re.sub(r"[^A-Za-z0-9-]", "", parcel.get("dispatch_number") or parcel.get("order_number") or "")[:30]
     tail = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
     return f"{seen or 'PARCEL'}-{tail}"
+
+
+def chooses(parcel: Dict[str, Any]) -> bool:
+    """The shop picks the courier of this parcel itself."""
+    return parcel["payload"].get("choose_courier") is True
 
 
 def cod_paise(parcel: Dict[str, Any]) -> int:
@@ -124,8 +133,16 @@ class ParcelBooking:
             answer = next((a["message"] for a in reversed(tried) if a["message"]), None)
             raise ParcelProblem(f"Sent {MAX_LOST_TRIES} times, and the partner has no such order."
                                 + (f" It answered: {answer}" if answer else ""), shop=NOT_ANSWERING)
-        options = await self._options(prepared, pickup)
-        hold = await self._hold(parcel, booking, options[0], settings, accept_price)
+        if chooses(parcel):
+            options = [self._chosen(booking, pickup)]
+            try:
+                hold = await self.hold_chosen(parcel, booking["price"], settings)
+            except NotEnoughMoney as short:
+                raise ParcelProblem(f"The wallet is {rupees(short.short_by)} short",
+                                    shop=f"Add {rupees(short.short_by)} or more to your shipping wallet, then book it.") from short
+        else:
+            options = await self._options(prepared, pickup)
+            hold = await self._hold(parcel, booking, options[0], settings, accept_price)
 
         priced_on = hold["cost_paise"] if hold else to_paise(options[0].rate)
         refused: Set[str] = {a["provider"] for a in tried if a["state"] == "REFUSED"}
@@ -152,8 +169,59 @@ class ParcelBooking:
             ours_empty = ours_empty or attempt["no_balance"]
         if ours_empty:
             raise Waiting(WAITING_FOR_SCALEEZY, "Our courier account is out of money. " + "; ".join(said), DELAYED)
-        raise ParcelProblem("No partner booked it. " + "; ".join(said), shop="No courier took this parcel: " + neutral("; ".join(
-            s.split(": ", 1)[1] for s in said)))
+        words = neutral("; ".join(s.split(": ", 1)[1] for s in said))
+        raise ParcelProblem("No partner booked it. " + "; ".join(said), shop=(
+            f"This courier did not take the parcel: {words}. Nothing was charged. Choose another courier." if chooses(parcel)
+            else f"No courier took this parcel: {words}"))
+
+    # ---------- The shop picks the courier ----------
+
+    async def choices(self, parcel: Dict[str, Any]) -> tuple:
+        """(every courier this store and this payment can use, cheapest first; whether a partner did not answer)."""
+        prepared, pickup = await self._prepared(parcel)
+        self._cod_allowed(parcel, await rules.current())
+        quotes, silent = await self._quotes(prepared, pickup)
+        seen: Dict[str, Quote] = {}
+        for quote in quotes:  # the same courier at both partners, or twice at one: the cheaper
+            seen.setdefault(re.sub(r"[^a-z0-9.]+", " ", neutral(quote.courier_name).lower()).strip(), quote)
+        return list(seen.values()), silent
+
+    async def claim(self, parcel: Dict[str, Any], price: Dict[str, Any]) -> bool:
+        """The shop pressed Book: the parcel and the courier picked are saved together. False: someone was first."""
+        parcel_id = parcel["parcel_id"]
+        await self.repository.start(parcel_id)
+        async with get_engine().begin() as conn:
+            if not await self.repository.move(parcel_id, (WAITING_FOR_COURIER,), BOOKING, conn, problem=None):
+                return False
+            await self.repository.save(parcel_id, conn, price=price, priced_at=utcnow(), price_changed=False, shop_message=None)
+            return True
+
+    async def hold_chosen(self, parcel: Dict[str, Any], price: Dict[str, Any], settings: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Set the picked price aside (once). Raises NotEnoughMoney."""
+        owner, ref = ("shop", parcel["client_id"]), ("parcel", parcel["parcel_id"])
+        live = await ledger.live_hold(ref)
+        if live or not await wallet_service.enforced(owner):
+            return live
+        return await ledger.hold((await ledger.wallet_of(owner))["id"], ref, price, settings["auto_extra_limit_paise"])
+
+    @staticmethod
+    def _chosen(booking: Dict[str, Any], pickup: Dict[str, Any]) -> Quote:
+        quote = Quote(**booking["price"]["courier"])
+        if not pickup.get(PICKUP_KEY[quote.provider]):
+            raise ParcelProblem(f"The store has no {quote.provider} pickup any more",
+                                shop="This courier cannot collect from your store any more. Choose another courier.")
+        return quote
+
+    async def back_to_choice(self, parcel: Dict[str, Any], from_state: str, message: Optional[str], by: str = "system") -> bool:
+        """Not booked: the money is free again, and the shop picks a courier again."""
+        parcel_id = parcel["parcel_id"]
+        async with get_engine().begin() as conn:
+            if not await self.repository.move(parcel_id, (from_state,), WAITING_FOR_COURIER, conn, problem=None):
+                return False
+            await ledger.release(("parcel", parcel_id), "Not booked", by, conn)
+            await self.repository.save(parcel_id, conn, shop_message=message, waiting_since=None, check_at=None, checks=0)
+        await self._no_issues(parcel_id, by)
+        return True
 
     async def _prepared(self, parcel: Dict[str, Any]) -> tuple:
         location_id = str((parcel["payload"].get("pickup") or {}).get("location_id") or "")
@@ -172,18 +240,22 @@ class ParcelBooking:
                                 "Ask the customer to pay some of it online.")
 
     async def _options(self, prepared: PreparedParcel, pickup: Dict[str, Any]) -> List[Quote]:
-        """The cheapest courier of each partner that can collect from this store, cheapest first
-        (Inventory leaves the courier to us: their note, section 0)."""
+        """The cheapest courier of each partner, cheapest first (the shop left the courier to us)."""
+        best: Dict[str, Quote] = {}
+        for quote in (await self._quotes(prepared, pickup))[0]:
+            best.setdefault(quote.provider, quote)
+        return list(best.values())
+
+    async def _quotes(self, prepared: PreparedParcel, pickup: Dict[str, Any]) -> tuple:
+        """(every priced courier that can collect from this store, cheapest first; whether a partner did not answer)."""
         usable = {p for p, key in PICKUP_KEY.items() if pickup.get(key)}
         result = await self.service.logistics.get_quotes(prepared.quote_query())
-        best: Dict[str, Quote] = {}
-        for quote in sorted((q for q in result["quotes"] if q.rate is not None), key=lambda q: q.rate):
-            if quote.provider in usable and not (prepared.cod and quote.cod_available is False):
-                best.setdefault(quote.provider, quote)
-        if best:
-            return sorted(best.values(), key=lambda q: q.rate)
-        answers = "; ".join(f"{r.provider}: {r.status}{f' ({r.message})' if r.message else ''}" for r in result["providers"])
         silent = any(r.status != "ok" for r in result["providers"] if r.provider in usable)
+        found = sorted((q for q in result["quotes"] if q.rate is not None and q.provider in usable
+                        and not (prepared.cod and q.cod_available is False)), key=lambda q: q.rate)
+        if found:
+            return found, silent
+        answers = "; ".join(f"{r.provider}: {r.status}{f' ({r.message})' if r.message else ''}" for r in result["providers"])
         raise ParcelProblem(
             f"No courier can take this parcel from PIN {prepared.pickup.postcode} to {prepared.customer.pincode}"
             f"{' with cash on delivery' if prepared.cod else ''} through {', '.join(sorted(usable))}. Partners said: {answers}",
@@ -288,6 +360,7 @@ class ParcelBooking:
     async def _booked(self, parcel: Dict[str, Any], attempt: Dict[str, Any]) -> None:
         """Booked: the charge and the new state land together. Safe to run again after a stop in the middle."""
         parcel_id, ref, now = parcel["parcel_id"], ("parcel", parcel["parcel_id"]), utcnow()
+        by = ((await self.repository.booking(parcel_id) or {}).get("price") or {}).get("chosen_by")
         await cod_book.expect(("shop", parcel["client_id"]), ref, cod_paise(parcel))
         async with get_engine().begin() as conn:
             if not await self.repository.move(
@@ -299,7 +372,7 @@ class ParcelBooking:
             await ledger.charge(ref, conn=conn)
             await self.repository.save(parcel_id, conn, shop_message=None, waiting_since=None, check_at=None, checks=0,
                                        cod_paise=cod_paise(parcel))
-            await self.repository.note_status(parcel_id, BOOKED, now, conn=conn)
+            await self.repository.note_status(parcel_id, BOOKED, now, by=by, conn=conn)
         await self._no_issues(parcel_id)
         extra = await partners.after_booking(attempt["provider"], {"awb": attempt["awb"], "shipment_id": attempt["shipment_id"]})
         await self.service.repository.update_parcel(parcel_id, label_url=extra["label_url"], problem=extra["problem"])
@@ -311,6 +384,10 @@ class ParcelBooking:
 
     async def _stop(self, parcel: Dict[str, Any], problem: str, shop: str) -> None:
         """Nothing is booked and a person has to do something: the money is free again."""
+        if chooses(parcel):
+            if await self.back_to_choice(parcel, BOOKING, shop):
+                await self.service.repository.update_parcel(parcel["parcel_id"], problem=problem)
+            return
         async with get_engine().begin() as conn:
             if await self.repository.move(parcel["parcel_id"], (BOOKING,), NEEDS_ATTENTION, conn, problem=problem):
                 await ledger.release(("parcel", parcel["parcel_id"]), "Not booked", conn=conn)
@@ -439,6 +516,11 @@ class ParcelBooking:
         if parcel["state"] == WAITING_FOR_SCALEEZY:
             if await partner_accounts.rose_since(booking["updated_at"]):
                 return True
+            if chooses(parcel):
+                if booking["waiting_since"] < utcnow() - timedelta(hours=SCALEEZY_HOLD_HOURS):  # the prices are old by now
+                    await self.back_to_choice(parcel, WAITING_FOR_SCALEEZY, "ScaleEzy could not book this parcel within a day. Nothing was "
+                                              "charged. Choose a courier again.")
+                return False
             if booking["waiting_since"] < utcnow() - timedelta(hours=SCALEEZY_HOLD_HOURS) and await ledger.live_hold(ref):
                 # Our problem should not keep the shop's money tied up.
                 await ledger.release(ref, "We could not book it within a day")

@@ -29,6 +29,7 @@ What a wallet can spend = **balance − set aside + extra limit**.
 | `UNKNOWN` | No clear answer from the partner | We ask after 30 s, then 1, 2, 4 ... 30 min. After an hour staff are told |
 | `WAITING_FOR_MONEY` | The shop's wallet is short | Books by itself after a recharge |
 | `WAITING_FOR_SCALEEZY` | Our own account is short, or the only courier left is too dear | Books by itself after we recharge, or staff approve |
+| `WAITING_FOR_COURIER` | Sent with `choose_courier: true` | The shop looks at the prices, picks one and presses Book |
 | `CANCELLED` | Unpacked before it was booked | Finished |
 
 ## 3. Every case
@@ -49,6 +50,19 @@ All of these are tests in `resources/tests/test_shipping_wallet.py`. "Staff" mea
 | Our margin changes | New parcels only |
 | Two parcels packed at the same second, money for one | One books, the other waits |
 | The same event, click or recharge twice | Counts once |
+
+**The shop picks the courier** (`choose_courier: true` in `parcel.ready`; without it, the cheapest is booked as above)
+
+| Case | What happens |
+|---|---|
+| The parcel arrives | It waits. Nothing is priced, set aside or booked, however long it takes |
+| Prices | Every courier that can collect and deliver, cheapest first, the same courier once at its lower price |
+| Book | That courier, at the price shown (30 minutes). Pressed twice, or two prices at once: booked once |
+| Not enough money | "Add ₹0.80 or more". Nothing is set aside; a recharge does not book it by itself |
+| That courier refuses | The money is free and the shop picks again. No other courier is asked |
+| That courier does not answer | `UNKNOWN`, as for every parcel. Only that courier is asked again |
+| Our own account is empty | Waits for us. `book-again` goes back to the prices; after 24 hours it goes back by itself |
+| The server stops after Book | The picked courier is booked after the restart, once |
 
 **On the way**
 
@@ -151,10 +165,12 @@ Answers never name a partner and never show our cost, so they can be shown as th
 | Screen | Call |
 |---|---|
 | Packing: the price | `POST S/shipping-price` → `price_paise`, `return_price_paise`, `enough`, `short_by_paise`, `price_id`. Put `price_id` into the `parcel.ready` payload as `shipping_price_id` (optional), so this price is the one charged |
+| Pick a courier | `GET S/parcels/{id}/prices` → `options` (`price_id`, `courier_name`, `price_paise`, `return_price_paise`, `estimated_delivery_days`, `cheapest`, `fastest`, `enough`, `short_by_paise`), `partial`, `valid_until`. 409: what to fix. 503: no courier answered |
+| Book it | `POST S/parcels/{id}/book` `{price_id, by}` → the parcel; its `state` says how it ended. 409 with `{message, short_by_paise}`: not enough money. 409 with a text: look at the prices again |
 | Tabs, with counts | `GET S/shipping-summary` (also the wallet and COD totals) |
-| A tab's parcels | `GET S/parcels?tab=to_fix` (`being_booked`, `to_hand_over`, `on_the_way`, `failed_attempts`, `returning`, `delivered`), `q=` order / dispatch / tracking number |
+| A tab's parcels | `GET S/parcels?tab=to_book` (`to_fix`, `being_booked`, `to_hand_over`, `on_the_way`, `failed_attempts`, `returning`, `delivered`), `q=` order / dispatch / tracking number |
 | One parcel | `GET S/parcels/{id}`: `message` says what is wrong, `can` says which buttons to show, `timeline` |
-| Buttons | `POST .../cancel`, `/book-again`, `/accept-price`, `/pickup-request`, `/failed-delivery`, `/paid`; `PUT .../delivery-address?by=` |
+| Buttons | `POST .../cancel`, `/book`, `/book-again`, `/accept-price`, `/pickup-request`, `/failed-delivery`, `/paid`; `PUT .../delivery-address?by=` |
 | PDFs | `GET .../label`, `/manifest` |
 | Wallet card and statement | `GET S/wallet`, `S/wallet/entries` (`text` is what to show; `next_before` for the next page) |
 | Pay online | `POST S/wallet/recharges` `{amount, by}` (rupees) → open Razorpay Checkout with `checkout` → send its result to `.../{id}/verify`. `.../{id}/sync` asks Razorpay now. `recharge_enabled` and `recharge_message` in the wallet say whether it is on |

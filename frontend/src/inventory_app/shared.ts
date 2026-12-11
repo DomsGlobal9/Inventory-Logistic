@@ -12,6 +12,7 @@ export const STATE_WORDS: Record<ParcelState, string> = {
   UNKNOWN: 'Checking with the partner',
   WAITING_FOR_MONEY: 'Waiting for the shop\'s money',
   WAITING_FOR_SCALEEZY: 'Waiting for our recharge',
+  WAITING_FOR_COURIER: 'Shop is choosing a courier',
   CANCELLED: 'Cancelled',
 };
 
