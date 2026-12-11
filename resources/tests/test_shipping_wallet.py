@@ -1878,6 +1878,22 @@ async def _(w):
     assert len(w.couriers.asked) == 1 and await w.wallet(shop) == (50000 - 7080, 0)
 
 
+@case("choose: the booked parcel keeps the name that was picked, also when the partner answers with a shorter one, or late")
+async def _(w):
+    w.couriers.rates = {}
+    w.couriers.more = [Quote(provider="shiprocket", courier_id="10", courier_name="Blue Dart Air", rate=50)]
+    shop = await w.shop(50000)
+    for parcel_id, does in (("cn-1", "yes"), ("cn-2", "timeout_booked")):
+        page, answer = await to_choose(w, shop, parcel_id)
+        w.couriers.plan["shiprocket"] = [does]
+        await w.post(f"{page}/book", {"price_id": answer["options"][0]["price_id"], "by": "Ravi"})
+        await w.check_now(parcel_id)
+        await w.round()
+        p = await w.parcel(shop, parcel_id)
+        assert p["state"] == "BOOKED" and p["courier_name"] == "Blue Dart Air", p
+        assert [c["body"]["courier"] for c in w.inventory.calls if c["path"].endswith(f"/{parcel_id}/updates")] == ["Blue Dart Air"]
+
+
 @case("choose: an old price, another parcel's, another shop's or a made-up one books nothing")
 async def _(w):
     other = await w.shop(50000)

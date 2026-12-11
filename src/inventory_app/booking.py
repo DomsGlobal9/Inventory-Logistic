@@ -360,19 +360,21 @@ class ParcelBooking:
     async def _booked(self, parcel: Dict[str, Any], attempt: Dict[str, Any]) -> None:
         """Booked: the charge and the new state land together. Safe to run again after a stop in the middle."""
         parcel_id, ref, now = parcel["parcel_id"], ("parcel", parcel["parcel_id"]), utcnow()
-        by = ((await self.repository.booking(parcel_id) or {}).get("price") or {}).get("chosen_by")
+        picked = ((await self.repository.booking(parcel_id) or {}).get("price") or {}) if chooses(parcel) else {}
+        # The name the shop picked stays: partners often answer with a shorter one.
+        name = neutral((picked.get("courier") or {}).get("courier_name")) or attempt["courier_name"]
         await cod_book.expect(("shop", parcel["client_id"]), ref, cod_paise(parcel))
         async with get_engine().begin() as conn:
             if not await self.repository.move(
                     parcel_id, (BOOKING,), BOOKED, conn, problem=None, provider=attempt["provider"], courier_id=attempt["courier_id"],
-                    courier_name=attempt["courier_name"], awb=attempt["awb"], provider_order_id=attempt["provider_order_id"],
+                    courier_name=name, awb=attempt["awb"], provider_order_id=attempt["provider_order_id"],
                     shipment_id=attempt["shipment_id"], tracking_url=attempt["tracking_url"], rate=attempt["rate"], status=BOOKED,
                     status_at=now, booked_at=now):
                 return
             await ledger.charge(ref, conn=conn)
             await self.repository.save(parcel_id, conn, shop_message=None, waiting_since=None, check_at=None, checks=0,
                                        cod_paise=cod_paise(parcel))
-            await self.repository.note_status(parcel_id, BOOKED, now, by=by, conn=conn)
+            await self.repository.note_status(parcel_id, BOOKED, now, by=picked.get("chosen_by"), conn=conn)
         await self._no_issues(parcel_id)
         extra = await partners.after_booking(attempt["provider"], {"awb": attempt["awb"], "shipment_id": attempt["shipment_id"]})
         await self.service.repository.update_parcel(parcel_id, label_url=extra["label_url"], problem=extra["problem"])
