@@ -1,5 +1,6 @@
 import asyncio
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Add project root to sys.path
@@ -86,6 +87,30 @@ async def run_offline_tests(client: httpx.AsyncClient):
         r = await client.post("/api/v1/shiprocket/auth/login")
         print(f"Status: {r.status_code}, detail: {r.json()['detail']}")
         assert r.status_code == 401
+
+        # TEST 6b: a refused password is not tried again and again (it would get the account locked)
+        print("\n=== TEST 6b: refused once -> not asked again by itself; a person, or time, can ===")
+        repo = FakeAuthRepository(fail_login=True)
+        service = ShiprocketAuthService(repo)
+        for _ in range(5):
+            try:
+                await service.request("GET", "/any")
+            except ShiprocketAPIError as exc:
+                assert exc.status_code == 403 and "Invalid email" in exc.message
+            else:
+                raise AssertionError("a refused login must not pass")
+        assert repo.login_calls == 1, repo.login_calls
+        try:
+            await service.login()  # the button on the admin screen
+        except ShiprocketAPIError:
+            pass
+        assert repo.login_calls == 2
+        service._refused_until = datetime.now(timezone.utc) - timedelta(seconds=1)  # the wait is over
+        repo.fail_login = False
+        assert await service.get_token() and repo.login_calls == 3
+        service.invalidate()
+        assert await service.get_token() and repo.login_calls == 4  # and it works as before
+        print("OK")
 
         # TEST 7: missing credentials -> 500 with a clear message
         print("\n=== TEST 7: credentials missing ===")

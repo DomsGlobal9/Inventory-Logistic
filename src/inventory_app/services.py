@@ -6,8 +6,16 @@ Us → Inventory:  switch a shop on/off, look up products, and report every parc
 
 Everything here follows Inventory's note of 28 Oct 2026: the courier is booked right after a
 parcel is stored (section 3), and Inventory hears BOOKED with the label, every status change and
-the cash collected (section 4). A parcel goes READY → BOOKING → BOOKED, or NEEDS_ATTENTION with a
-`problem` to fix (e.g. its store not mapped yet, section 5.3); then it can be booked again.
+the cash collected (section 4). How a parcel is booked, and what happens when it cannot be, is in
+booking.py; what a shop can do with its parcels is in parcel_actions.py.
+
+States: READY → BOOKING → BOOKED, or
+  NEEDS_ATTENTION       a `problem` to fix (e.g. its store not mapped yet, section 5.3), then book again
+  UNKNOWN               no clear answer from the partner: we keep asking until it is clear
+  WAITING_FOR_MONEY     the shop's wallet is short: books by itself after a recharge
+  WAITING_FOR_SCALEEZY  our own courier account is short: books by itself once we have recharged
+  WAITING_FOR_COURIER   sent with `choose_courier`: the shop looks at the prices, picks one and presses Book
+  CANCELLED             unpacked before it was booked
 """
 import asyncio
 import json
@@ -15,22 +23,30 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 from src.config.env_config import settings
+from src.core.db import get_engine
 from src.config.inventory_config import (
-    INVENTORY_EVENTS_MAX_SKEW_SECONDS, MAX_PRODUCTS_PER_PAGE, MAX_SKUS_PER_CALL, TRACKING_SYNC_SECONDS, UPDATE_MAX_ATTEMPTS,
+    INVENTORY_EVENTS_MAX_SKEW_SECONDS, MAX_PRODUCTS_PER_PAGE, MAX_SKUS_PER_CALL, TRACKING_MAX_BATCHES, TRACKING_SYNC_SECONDS, UPDATE_MAX_ATTEMPTS,
     UPDATE_RETRY_BASE_SECONDS, UPDATE_RETRY_MAX_SECONDS, InventoryEndpoints,
 )
+from src.config.logistics_config import ENABLED_PROVIDERS
 from src.inventory_app import partners
+from src.inventory_app.booking import BOOK_AGAIN, BOOKING, READY, ParcelBooking
 from src.inventory_app.inventory_client import (
     InventoryAPIError, InventoryHttpClient, InventoryUnavailableError, inventory_http, path_part,
 )
-from src.inventory_app.parcel_mapper import ParcelProblem, prepare
+from src.inventory_app.parcel_actions import ParcelActions
 from src.inventory_app.repository import InventoryRepository, inventory_repository, utcnow
 from src.inventory_app.schemas import (
     CashCollectedRequest, InventoryEventBatch, ParcelUpdate, PickupMappingRequest,
 )
 from src.inventory_app.signature import SignatureError, verify
-from src.logistics_app.schemas import Quote
 from src.logistics_app.services import LogisticsService, logistics_service
+from src.wallet_app import issues
+from src.wallet_app.cod import cod_book
+from src.wallet_app.ledger import ledger
+from src.wallet_app.money import rupees, to_paise
+from src.wallet_app.rules import WalletError
+from src.wallet_app.services import wallet_service
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +69,8 @@ class InventoryService:
         self.repository = repository
         self.http = http
         self.logistics = logistics
+        self.booking = ParcelBooking(self)
+        self.actions = ParcelActions(self)
         self._send_lock = asyncio.Lock()
 
     # ================= Events from Inventory =================
@@ -89,69 +107,19 @@ class InventoryService:
 
     # ================= Booking =================
 
-    async def book(self, parcel_id: str, again: bool = False) -> Dict[str, Any]:
-        """Book one parcel (charged by the partner). `again`: a person retries one that needed attention."""
-        from_states = ("READY", "NEEDS_ATTENTION") if again else ("READY",)
-        if not await self.repository.claim_for_booking(parcel_id, from_states):
-            parcel = await self.repository.get_parcel(parcel_id)
-            if parcel is None:
-                raise ParcelNotFoundError(f"No parcel {parcel_id}")
-            raise ParcelBusyError(f"Parcel {parcel_id} is {parcel['state'].lower().replace('_', ' ')}, not waiting to be booked")
-
+    async def book(self, parcel_id: str, again: bool = False, accept_price: bool = False) -> Dict[str, Any]:
+        """Book one parcel (charged by the partner). `again`: one that needed attention or waited."""
         parcel = await self.repository.get_parcel(parcel_id)
-        try:
-            await self._book_claimed(parcel)
-        except ParcelProblem as problem:
-            logger.warning("Parcel %s needs attention: %s", parcel_id, problem.message)
-            await self.repository.update_parcel(parcel_id, state="NEEDS_ATTENTION", problem=problem.message)
-        except Exception as exc:  # never leave a parcel stuck in BOOKING
-            logger.exception("Booking parcel %s failed unexpectedly", parcel_id)
-            await self.repository.update_parcel(parcel_id, state="NEEDS_ATTENTION",
-                                                problem=f"Booking failed unexpectedly: {partners.describe_error(exc)}")
+        if parcel is None:
+            raise ParcelNotFoundError(f"No parcel {parcel_id}")
+        state = parcel["state"]
+        if state not in (BOOK_AGAIN if again else (READY,)) or not await self.booking.repository.move(
+                parcel_id, (state,), BOOKING, problem=None):
+            state = (await self.repository.get_parcel(parcel_id))["state"]
+            raise ParcelBusyError(f"Parcel {parcel_id} is {state.lower().replace('_', ' ')}, not waiting to be booked")
+        await self.booking.run(parcel, came_from=state, accept_price=accept_price)
         await self.send_due_updates(parcel_id)
         return await self.repository.get_parcel(parcel_id)
-
-    async def _book_claimed(self, parcel: Dict[str, Any]) -> None:
-        location_id = str((parcel["payload"].get("pickup") or {}).get("location_id") or "")
-        pickup = await self.repository.get_pickup(parcel["client_id"], location_id) if location_id else None
-        prepared = prepare(parcel["payload"], pickup)
-
-        # Inventory leaves the courier to us (their note, section 0): the cheapest one that can take it.
-        quote = await self._cheapest(prepared, pickup)
-        provider, courier_id, rate = quote.provider, quote.courier_id, quote.rate
-        request = prepared.booking(provider, courier_id)
-
-        try:
-            booked = await self.logistics.book(request)
-        except Exception as exc:
-            raise ParcelProblem(
-                f"{provider} did not book the parcel: {partners.describe_error(exc)}. "
-                "Check the partner's panel before booking again, so it is not booked twice") from exc
-
-        fields = {k: booked.get(k) for k in ("courier_name", "awb", "provider_order_id", "shipment_id", "tracking_url")}
-        fields.update(provider=provider, courier_id=courier_id, rate=rate)
-        if not booked.get("booked"):
-            await self.repository.update_parcel(parcel["parcel_id"], **fields)
-            raise ParcelProblem(f"{provider}: {booked.get('message') or 'no courier was assigned'}")
-
-        extra = await partners.after_booking(provider, booked)
-        now = utcnow()
-        await self.repository.update_parcel(
-            parcel["parcel_id"], state="BOOKED", problem=extra["problem"], label_url=extra["label_url"],
-            status="BOOKED", status_at=now, booked_at=now, **fields)
-        await self._queue(parcel["parcel_id"], status="BOOKED", at=now)
-
-    async def _cheapest(self, prepared, pickup: Dict[str, Any]) -> Quote:
-        usable = {p for p, key in (("shiprocket", "shiprocket_location"), ("ithink", "ithink_warehouse_id")) if pickup.get(key)}
-        result = await self.logistics.get_quotes(prepared.quote_query())
-        quotes = [q for q in result["quotes"] if q.provider in usable and q.rate is not None
-                  and not (prepared.cod and q.cod_available is False)]
-        if not quotes:
-            answers = "; ".join(f"{r.provider}: {r.status}{f' ({r.message})' if r.message else ''}" for r in result["providers"])
-            raise ParcelProblem(
-                f"No courier can take this parcel from PIN {prepared.pickup.postcode} to {prepared.customer.pincode}"
-                f"{' with cash on delivery' if prepared.cod else ''} through {', '.join(sorted(usable))}. Partners said: {answers}")
-        return min(quotes, key=lambda q: q.rate)
 
     # ================= Updates to Inventory (the outbox) =================
 
@@ -209,6 +177,7 @@ class InventoryService:
             raise ParcelNotFoundError(f"No parcel {parcel_id}")
         if parcel["state"] != "BOOKED" or not parcel.get("status"):
             raise ParcelBusyError(f"Parcel {parcel_id} is not booked, so no cash can have been collected")
+        await cod_book.receive(("shop", parcel["client_id"]), ("parcel", parcel_id), to_paise(request.amount), request.by or "staff")
         # The update repeats the parcel's current status; Inventory records the cash once per parcel.
         await self._queue(parcel_id, status=parcel["status"], at=parcel.get("status_at") or utcnow(),
                           cod_collected=request.amount)
@@ -217,10 +186,22 @@ class InventoryService:
 
     # ================= Tracking =================
 
-    async def sync_tracking(self) -> Dict[str, int]:
+    async def track_all(self) -> None:
+        """Every parcel that is due, 50 at a time, each partner on its own: one that does not answer leaves
+        its parcels due, and must not hold up the other's."""
+        for provider in ENABLED_PROVIDERS:
+            for _ in range(TRACKING_MAX_BATCHES):
+                due = await self.repository.count_to_track(provider)
+                if not due:
+                    break
+                await self.sync_tracking(provider)
+                if await self.repository.count_to_track(provider) >= due:
+                    break
+
+    async def sync_tracking(self, provider: Optional[str] = None) -> Dict[str, int]:
         """Ask the partners where booked parcels are and tell Inventory about every change (section 4)."""
         now = utcnow()
-        todo = await self.repository.parcels_to_track(now - timedelta(seconds=TRACKING_SYNC_SECONDS))
+        todo = await self.repository.parcels_to_track(now - timedelta(seconds=TRACKING_SYNC_SECONDS), provider=provider)
 
         changed = 0
         by_provider: Dict[str, List[Dict[str, Any]]] = {}
@@ -238,16 +219,30 @@ class InventoryService:
                 scan = found.get(parcel["awb"])
                 status = partners.to_inventory_status(scan["text"]) if scan else None
                 if status and status != parcel.get("status"):
-                    at = partners.partner_time(scan.get("time"), now)
-                    await self.repository.update_parcel(parcel["parcel_id"], status=status, status_at=at, tracked_at=now)
-                    await self._queue(parcel["parcel_id"], status=status, at=at,
-                                      note=scan["text"] if status in ("CANCELLED", "LOST", "FAILED_ATTEMPT") else None)
-                    changed += 1
+                    try:
+                        changed += await self.new_status(
+                            parcel, status, partners.partner_time(scan.get("time"), now),
+                            note=scan["text"] if status in ("CANCELLED", "LOST", "FAILED_ATTEMPT") else None)
+                    except Exception:  # one parcel must not stop the others; it is read again next time
+                        logger.exception("Parcel %s: new status %s could not be saved", parcel["parcel_id"], status)
                 else:
                     await self.repository.update_parcel(parcel["parcel_id"], tracked_at=now)
         if changed:
             await self.send_due_updates()
         return {"checked": len(todo), "changed": changed}
+
+    async def new_status(self, parcel: Dict[str, Any], status: str, at: datetime, note: Optional[str] = None,
+                         by: Optional[str] = None) -> bool:
+        """A parcel moved on: the money that follows it, its timeline, and the news for Inventory."""
+        parcel_id = parcel["parcel_id"]
+        await wallet_service.on_status(("parcel", parcel_id), status, parcel.get("status"))
+        await issues.answer_settled("parcel", parcel_id, note=f"Now {status.replace('_', ' ').lower()}")
+        async with get_engine().begin() as conn:
+            if not await self.repository.change_status(conn, parcel_id, parcel.get("status"), status, at):
+                return False  # someone else saved it first
+            await self.booking.repository.note_status(parcel_id, status, at, note, by, conn)
+        await self._queue(parcel_id, status=status, at=at, note=note)
+        return True
 
     async def _retry_label(self, parcel: Dict[str, Any]) -> None:
         """A parcel booked without a label: try again, and send BOOKED once more with it."""
@@ -262,9 +257,23 @@ class InventoryService:
     # ================= Shops, pickups, products =================
 
     async def switch_shop(self, client_id: str, on: bool, name: Optional[str] = None) -> Dict[str, Any]:
+        wallet = await ledger.find(("shop", client_id))
+        if not on:
+            await self._may_leave(client_id, wallet)
         await self.http.request("PUT" if on else "DELETE", InventoryEndpoints.SHOP.format(client_id=path_part(client_id)),
                                 client_id=client_id)
+        if not on and wallet and wallet["balance_paise"]:
+            await issues.open_issue("settle-wallet", f"settle-wallet:{wallet['id']}", f"Shop {name or client_id} left Logistics with "
+                                    f"{rupees(wallet['balance_paise'])} in its wallet. Settle it.", data={"wallet_id": wallet["id"]})
         return await self.repository.set_shop(client_id, on, name)
+
+    async def _may_leave(self, client_id: str, wallet: Optional[Dict[str, Any]]) -> None:
+        still_open = await self.actions.open_count(client_id)
+        if still_open:
+            raise WalletError(409, f"{still_open} parcel{' is' if still_open == 1 else 's are'} not finished yet. "
+                                   "Switch Logistics off once they are delivered, returned or cancelled.")
+        if wallet and await wallet_service.list_weights(wallet["id"], "DISPUTED"):
+            raise WalletError(409, "A weight dispute of this shop is still open. Decide it first.")
 
     async def list_shops(self) -> List[Dict[str, Any]]:
         return await self.repository.list_shops()
@@ -272,7 +281,10 @@ class InventoryService:
     async def map_pickup(self, client_id: str, location_id: str, request: PickupMappingRequest) -> Dict[str, Any]:
         if not request.shiprocket_location and not request.ithink_warehouse_id:
             raise ValueError("Give a Shiprocket pickup location, an iThink warehouse ID, or both")
-        return await self.repository.set_pickup(client_id, location_id, request.model_dump())
+        from src.store_app.services import store_service  # it uses this package's tables
+        link = await self.repository.set_pickup(client_id, location_id, request.model_dump())
+        await store_service.linked_by_hand(client_id, location_id)
+        return link
 
     async def list_pickups(self, client_id: str) -> List[Dict[str, Any]]:
         return await self.repository.list_pickups(client_id)
@@ -307,19 +319,30 @@ class InventoryService:
 
     async def list_parcels(self, client_id: Optional[str], state: Optional[str], limit: int, offset: int) -> Dict[str, Any]:
         total, rows = await self.repository.list_parcels(client_id, state, limit, offset)
-        counts = await self.repository.update_counts([r["parcel_id"] for r in rows])
-        return {"total": total, "parcels": [self._view(r, counts, with_payload=False) for r in rows]}
+        ids = [r["parcel_id"] for r in rows]
+        counts, bookings = await self.repository.update_counts(ids), await self.booking.repository.bookings_for(ids)
+        holds = await ledger.holds_for("parcel", ids)
+        return {"total": total, "parcels": [
+            self._view(r, counts, False, bookings.get(r["parcel_id"]), holds.get(r["parcel_id"])) for r in rows]}
 
     async def get_parcel(self, parcel_id: str) -> Dict[str, Any]:
         row = await self.repository.get_parcel(parcel_id)
         if row is None:
             raise ParcelNotFoundError(f"No parcel {parcel_id}")
-        return self._view(row, await self.repository.update_counts([parcel_id]), with_payload=True)
+        view = self._view(row, await self.repository.update_counts([parcel_id]), True, await self.booking.repository.booking(parcel_id),
+                          await ledger.last_hold(("parcel", parcel_id)))
+        view["attempts"] = await self.booking.repository.attempts_of(parcel_id)
+        return view
 
     @staticmethod
-    def _view(row: Dict[str, Any], counts: Dict[str, Dict[str, int]], with_payload: bool) -> Dict[str, Any]:
+    def _view(row: Dict[str, Any], counts: Dict[str, Dict[str, int]], with_payload: bool, booking: Optional[Dict[str, Any]] = None,
+              hold: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         mine = counts.get(row["parcel_id"], {})
         view = {k: v for k, v in row.items() if k != "payload"}
+        if booking:
+            view.update(shop_message=booking["shop_message"], waiting_since=booking["waiting_since"], price_changed=booking["price_changed"])
+        if hold:
+            view.update(price_paise=hold["price_paise"], cost_paise=hold["cost_paise"], wallet_state=hold["state"])
         view.update(pending_updates=mine.get("PENDING", 0), failed_updates=mine.get("FAILED", 0))
         if with_payload:
             view["payload"] = row["payload"]
@@ -333,13 +356,23 @@ class InventoryService:
         except Exception:
             logger.exception("Sending updates to Inventory failed")
         try:
+            # Bookings without a clear answer, and those a restart cut off.
+            await self.booking.settle_unclear()
+        except Exception:
+            logger.exception("Settling unclear bookings failed")
+        try:
+            # Parcels that waited for money: the shop's, or ours.
+            await self.booking.book_waiting()
+        except Exception:
+            logger.exception("Booking parcels that waited failed")
+        try:
             # Parcels stored but not booked yet (e.g. the server restarted right after receiving them).
             await self.after_receive(await self.repository.ready_parcels())
         except Exception:
             logger.exception("Booking waiting parcels failed")
         if track:
             try:
-                await self.sync_tracking()
+                await self.track_all()
             except Exception:
                 logger.exception("Tracking sync failed")
 

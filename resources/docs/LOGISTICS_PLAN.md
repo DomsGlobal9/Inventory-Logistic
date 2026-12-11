@@ -10,7 +10,8 @@ One **Scaleezy Logistics API** that lets every merchant (boutique):
 4. Track it in real time
 5. Handle returns and cancellations
 
-**Zero subscription fees**: merchants pay only per shipment (provider wallet).
+**Zero subscription fees**: merchants pay only per shipment, from their prepaid wallet with ScaleEzy
+([SHIPPING_WALLET.md](SHIPPING_WALLET.md)). ScaleEzy recharges the partner accounts.
 
 | Delivery partner | Status |
 |---|---|
@@ -62,12 +63,23 @@ Details: [ADR-001](adr/ADR-001-multi-provider-logistics-layer.md).
 - [ ] Request pickup, then label / invoice / manifest
 - [ ] **Done when:** one real parcel is booked and labelled (needs wallet balance)
 
+### Step 3b: Shipping wallet and safe booking ✅ built 10 Dec, offline-tested, switched off
+- [x] Ledger: recharge, hold, charge, release, correct; lines can never be changed
+- [x] Safe booking: attempts saved first, `UNKNOWN` settled by asking the partner, restart check, the other partner after a clear no
+- [x] Wallet in booking for shops and boutiques; both waiting states; books by itself after a recharge
+- [x] Later charges: return, extra weight with disputes, refunds; nightly check of the books and the partners' bills
+- [x] COD cash per shop: expected, received, paid out
+- [x] Online recharges with Razorpay, for shops and boutiques (tried in Razorpay's test mode); one book for both
+- [ ] Screens: in Inventory and the Platform Console (the sales session)
+- [ ] Amounts confirmed by the owner, GST by the CA, one real parcel tried, then switched on shop by shop
+
 ### Step 4: Tracking
 - [ ] `POST /logistics/webhooks/{partner}`: receive status updates (Shiprocket, then iThink)
 - [ ] `GET /logistics/shipments/{id}/tracking`: timeline from our database
 - [ ] **Done when:** the status updates on its own, without refreshing from partners
 
 ### Step 5: Cancel, returns, failed delivery
+- [x] Cancel, failed delivery, pickup again, address, paid, label, handover sheet, for Inventory's shops and for boutiques
 - [ ] `POST /logistics/shipments/{id}/cancel`
 - [ ] `POST /logistics/returns` (return pickup)
 - [ ] NDR: list failed deliveries, re-attempt or return
@@ -99,7 +111,7 @@ Details: [ADR-001](adr/ADR-001-multi-provider-logistics-layer.md).
 
 1. **iThink API credentials** in `.env` (Step 1)
 2. **Wallet balance** on the partner used for the first real booking (Step 3)
-3. **Later decision:** should merchants connect their **own** partner accounts instead of the Scaleezy account?
+3. **Decided 10 Dec:** one Scaleezy account per partner, and a prepaid wallet per shop. Own accounts may come later for big shops.
 
 ## Not now
 

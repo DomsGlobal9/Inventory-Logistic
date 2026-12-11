@@ -72,7 +72,9 @@ Scaleezy-Logistic/
 │   │   └── ithink_store_app/      # Connected stores and their orders
 │   ├── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
 │   ├── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
-│   └── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
+│   ├── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
+│   ├── store_app/             # Shops' stores: addresses registered with both partners by themselves (shared with boutiques)
+│   └── wallet_app/            # Shipping wallets: prepaid money per shop / boutique, COD cash, our partner balances
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
 │   ├── csv/                   # Pincode datasets (+ generated SQLite)
@@ -93,11 +95,13 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | Setting | Meaning |
 |---|---|
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` and `/api/v1/staff/wallets/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
 | `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
 | `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 120) |
-| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again` |
+| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
 | `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
+| `STORE_REGISTRATION` | `on` = pickup addresses of shops and boutiques are registered with the couriers by themselves. Empty = off |
 | `CORS_ORIGINS` | Browser origins allowed to call the API (the admin screen) |
 
 - **Answers:** `401` no or wrong key · `429` over a limit, with `Retry-After` (seconds) · `503` production with no key configured
@@ -108,13 +112,51 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 - **Rotating a key:** set both keys (`old,new`), move callers to the new one, then remove the old one.
 - **Limits are kept in memory** and hold for one server process (run one; the Inventory worker needs that anyway).
   With several processes or servers, each counts on its own: move the counters to Redis then.
-- **Admin screen:** put a key in `frontend/.env.local` as `VITE_API_KEY=...`. It is built into the page,
-  so run the admin screen on your own machine only.
+- **Admin screen:** people sign in; see below. No key belongs in the page (`VITE_API_KEY` is gone: remove it from `frontend/.env.local`).
 - Keys are never logged; logs name a key by a short hash.
 
 ```bash
 python resources/tests/test_api_security.py   # offline: a stand-in app, no partner is called
+python resources/tests/test_staff_login.py    # offline: signing in, owners and staff
 ```
+
+### The admin screen (`frontend/`)
+
+For ScaleEzy's own staff, on a computer or a phone:
+
+| Menu | What is there |
+|---|---|
+| **Today** | Everything that needs a person, each with the button that settles it; our money at Shiprocket, iThink and the bank |
+| **Parcels** | Shops' parcels, boutiques' shipments |
+| **Wallets** | Every client's wallet: add a payment, pay online, correct, limits, move, share; payments to confirm; extra weight |
+| **COD cash** | What each client is to be paid; reading iThink's payout |
+| **Clients** | Boutique addresses to approve, shops, stores of shops |
+| **Couriers** | Looking things up at Shiprocket and iThink, booking by hand |
+| **Settings** | Margin, GST, limits, who pays Razorpay's fee, with who changed what |
+| **People** | Who may sign in |
+
+A page is a file in `<name>_app/` registered in `src/app.ts`. Write plain `<select>`, `<input type="date">` and `<input list>`:
+`core/controls.ts` dresses them in our look. Forms, questions and lists: `core/ui.ts`.
+
+### Signing in to the admin screen
+
+People sign in with an email and a password (`src/staff_app`). Two kinds: an **owner** may do everything; **staff** do the daily
+work, see wallets, and cannot change wallet money, settings or people. Owners add people on the **People** page.
+
+**The first owner**, once, on the server:
+
+| Setting | Meaning |
+|---|---|
+| `STAFF_FIRST_EMAIL` | Their email |
+| `STAFF_FIRST_PASSWORD` | At least 12 letters. Used once: they choose their own at the first sign-in. **Forgotten and no other owner?** Put a new value here and restart: that account is an owner again with the new password |
+
+- The address of the admin screen must be in `CORS_ORIGINS`.
+- A sign-in lasts 12 hours, in one browser tab. Signing out, a new password or being switched off ends it at once.
+- Five wrong passwords for an email from one address, and it has to wait (about 3 minutes for each next try).
+- Passwords are kept as scrypt and sign-ins as a hash, so the database opens nothing.
+- What a signed-in person does is written with **their** name: the server replaces whatever the page sends as `by`.
+- Servers keep using `X-API-Key`. A key is not a person: it cannot see or change the accounts.
+- On a development server without keys nobody signs in, as before.
 
 ### Logistics (all partners)
 
@@ -130,11 +172,52 @@ python resources/tests/test_logistics_quotes.py    # --live also asks both partn
 python resources/tests/test_logistics_booking.py   # offline only: nothing is booked
 ```
 
+### Shipping wallet and safe booking
+
+Shops and boutiques can pay for shipping from a prepaid wallet. **Off by default**: nothing changes for a shop until its
+wallet is switched on. Booking is safe for everyone: an attempt is saved before the partner is asked, a timeout is
+checked instead of sent again, and the other partner is tried only after a clear no.
+
+In plain words, for the owner and staff: **[resources/docs/GUIDE.md](resources/docs/GUIDE.md)**.
+Every case, the endpoints for the screens and the staff, the settings, and what to do before switching it on:
+**[resources/docs/SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md)**.
+
+```bash
+python resources/tests/test_shipping_wallet.py   # offline: fake couriers; WALLET_TEST_DATABASE_URL for Postgres
+```
+
+### Pickup addresses that register themselves (shops and boutiques)
+
+A courier collects only from an address registered with it. With **`STORE_REGISTRATION=on`** a complete address is registered
+with Shiprocket and iThink by itself (free), and can be used as soon as **one** of them can collect from it.
+**Off by default:** details are kept and no partner is asked, so an ordinary deploy never registers anything.
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| PUT | `/api/v1/inventory/shops/{client_id}/stores/{location_id}` | Inventory | `{name, contact_name, phone, email, address, pincode}`. The same again changes nothing. 400 says in words what to correct |
+| GET | `/api/v1/inventory/shops/{client_id}/stores` | Inventory | `READY`, `IN_PROGRESS` or `ACTION_NEEDED`, a `message` for the shop, `changing` while a new address is on its way. No partner is named |
+| DELETE | `/api/v1/inventory/shops/{client_id}/stores/{location_id}` | Inventory | The store was closed. The partners keep their copy; nothing uses it |
+| GET | `/api/v1/staff/stores?show=todo` | Staff | What a person has to do (`waiting`, `ready`, `all`) |
+| POST | `/api/v1/staff/stores/{id}/retry` · `/refresh` · `/phone-verified` · `/ask-shop` | Staff | Register again (optional iThink `state_id` / `city_id`), ask the partners now, the phone was verified, ask the shop to correct it |
+
+- **A new address or phone** is a new registration; the old one is used until the new one is ready. Moving back uses the old one again.
+- **A partner that is down** is asked again after 15 minutes, 30, 60 ... Staff are told after four tries, or at once when it refuses.
+- **What may need a person:** Shiprocket may want the phone verified in its panel (its API has no call for it); we read the
+  result every 15 minutes, or staff press *Phone is verified*. iThink approves each address itself.
+- **iThink's city** is matched by name against its own list, also by the town's older name (PIN 520001 is "NTR" in the postal list,
+  "Vijayawada" at iThink). No match: staff choose it.
+- **Linked by hand** (`PUT .../pickups/{location_id}`) counts as ready and is never registered again, unless the address changes.
+- **Boutiques:** with the switch on, their addresses need no approval; everything else below stays.
+
+```bash
+python resources/tests/test_store_registration.py   # offline: pretend partners; WALLET_TEST_DATABASE_URL for Postgres
+```
+
 ### Boutique pickup addresses (CRM-B)
 
 Every CRM-B boutique ships on Scaleezy's own Shiprocket and iThink accounts, so this service keeps the record of
 which pickup address belongs to which boutique (tables `boutiques`, `boutique_pickups`). A boutique adds an address
-→ **PENDING_APPROVAL** → Scaleezy staff approve it → we register it with every partner (free) → **VERIFYING** →
+→ **PENDING_APPROVAL** → Scaleezy staff approve it (with `STORE_REGISTRATION=on` nobody has to) → we register it with every partner (free) → **VERIFYING** →
 **READY** once any partner can collect from it (or **REJECTED**, with a reason the boutique sees). Partner names:
 `SCZ-<pickup id> <boutique>` in Shiprocket, `<boutique> (SCZ-<pickup id>)` in iThink.
 
@@ -171,19 +254,76 @@ are unique, so one is never sent twice.
 | POST | `/api/v1/boutiques/{id}/shipments/refresh` | Ask the partners where moving parcels are (`ids`, or all); a parcel never moves back |
 | GET | `/api/v1/staff/shipments` | Every boutique's shipments, with the partner details (staff) |
 | GET | `/api/v1/boutiques/{id}/shipments/{sid}/manifest` | Handover sheet PDF, when the courier makes one (`has_manifest`; iThink) |
-| POST | `/api/v1/boutiques/{id}/shipments/{sid}/failed-delivery` | After a failed attempt: `reattempt` (a day, optional new number / address) or `return` (a reason) (`can_retry_delivery`; iThink) |
+| POST | `/api/v1/boutiques/{id}/shipments/{sid}/failed-delivery` | After a failed attempt: `reattempt` (a day, optional new number / address) or `return` (a reason) (`can_retry_delivery`; both partners) |
 | PUT | `/api/v1/boutiques/{id}/shipments/{sid}/delivery-address` | New address before collection, same PIN code (`can_change_address`; Shiprocket) |
 | POST | `/api/v1/boutiques/{id}/shipments/{sid}/paid` | The customer paid: COD → prepaid (`can_mark_paid`; iThink) |
 | GET | `/api/v1/staff/remittances/{date}` | iThink's COD payout for a day, matched to boutiques by AWB (staff) |
 
 Messages a boutique sees never name a partner ("the courier partner" instead). Each shipment says what its courier can
 do (`has_manifest`, `can_change_address`, `can_mark_paid`, `can_retry_delivery`); when it cannot, the answer is a 409 in
-plain words. Return pickups are not offered yet: booking a return courier is charged, and who pays it belongs with the
-boutique wallets.
+plain words. Return pickups are not offered yet. A boutique that pays from a wallet sees our price as `rate`; a booking its
+wallet cannot pay answers 402 with the amount to add, and nothing is sent.
 
 ```bash
 python resources/tests/test_boutique_pickups.py     # offline: in-memory database, fake partners
 python resources/tests/test_boutique_shipments.py   # offline: nothing is booked or charged
+```
+
+### Recharging online (Razorpay), and a boutique's wallet
+
+There is **one wallet and one book** for everyone (`src/wallet_app/ledger.py`); this part is the online payment on top, and
+the calls the CRM and the **Boutiques → Wallets** page use for a boutique. Staff switch **charging** on per boutique; until
+then bookings work as before and nothing is taken. With charging on, booking follows the shipment's own states:
+
+| Shipment | Wallet |
+|---|---|
+| booking starts | **HOLD** the price shown in the quote. Not enough → **402** with what to add, before anything is saved or sent |
+| `BOOKED` / moving | **CAPTURE**: the held money is spent |
+| `FAILED` / `NOT_BOOKED` | **RELEASE**: it goes back |
+| `UNKNOWN` | stays held until we find out (by ourselves, or `check`) |
+| `CANCELLED` | RELEASE, or **REFUND** if it was spent |
+
+The price is the courier's rate plus our margin and GST (set them to 0 for the exact rate). Every movement is a line that is
+never changed or deleted, and `GET /staff/wallets/check` rebuilds every balance from the lines.
+
+**Recharges:** a Razorpay order per recharge → Checkout in the browser → the money is added **once**, by whichever reports the
+captured payment first: Checkout's handler (`/verify`: signature checked, then the payment fetched from Razorpay), the webhook
+(signed), or a background check every 5 minutes of recharges still waiting (up to 48 hours). The smallest recharge is the
+setting `min_recharge_paise` (₹500 now). Razorpay's fee is taken from what is added, unless `razorpay_fee_paid_by` is `scaleezy`.
+A refund made in Razorpay's dashboard, or a lost dispute, is taken back from the wallet by itself (it needs the webhook).
+
+| Variable (.env) | Use |
+|---|---|
+| `RAZORPAY_ENVIRONMENT` | `test` or `live`: which pair of keys is used. Anything else switches online recharges off |
+| `RAZORPAY_TEST_KEY_ID`, `RAZORPAY_TEST_KEY_SECRET` | Test keys (`rzp_test_...`): no real money |
+| `RAZORPAY_PROD_KEY_ID`, `RAZORPAY_PROD_KEY_SECRET` | Live keys (`rzp_live_...`) |
+| `RAZORPAY_WEBHOOK_SECRET` | Empty = the webhook is off: payments are still found, refunds and disputes are **not** |
+| `RAZORPAY_ALLOW_TEST_RECHARGES` | The live server refuses test mode, because test money would pay for real parcels. `true` allows it, to try it out |
+
+Webhook URL for Razorpay's dashboard: `https://<logistics host>/api/v1/razorpay/webhook`, events `payment.captured`,
+`order.paid`, `payment.failed`, `refund.processed`, `payment.dispute.created`, `payment.dispute.won`, `payment.dispute.lost`.
+It needs no API key (it is signed instead).
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| GET | `/api/v1/boutiques/{id}/wallet` | CRM | Available, held, what can be spent, charging on/off, whether recharges are possible |
+| GET | `/api/v1/boutiques/{id}/wallet/transactions` | CRM | Every movement, newest first (`limit`, `before_id`) |
+| GET, POST | `/api/v1/boutiques/{id}/wallet/recharges` | CRM | List / start a recharge (`amount` ₹) → Razorpay order + Checkout options |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/verify` | CRM | Checkout's result (`razorpay_order_id`, `_payment_id`, `_signature`) |
+| POST | `/api/v1/boutiques/{id}/wallet/recharges/{rid}/sync` | CRM | Ask Razorpay whether a waiting recharge was paid |
+| same four | `/api/v1/inventory/shops/{client_id}/wallet/recharges...` | Inventory | The same for a shop |
+| GET | `/api/v1/staff/wallets` · `/staff/wallets/check` | Staff | Every boutique's wallet / rebuild balances from the lines |
+| PUT | `/api/v1/staff/wallets/{id}/enabled` | Staff | Charging on or off (`enabled`, `by`) |
+| POST | `/api/v1/staff/wallets/{id}/adjustments` | Staff | Add (+) or take (−) money with a `reason` |
+| POST | `/api/v1/razorpay/webhook` | Razorpay | Payment, refund and dispute events (signed with `RAZORPAY_WEBHOOK_SECRET`) |
+
+`/staff/wallets` needs a key from `LOGISTICS_MONEY_KEYS`. The admin page builds its key into the page, so put a money key
+there only on a computer or address nobody else can open.
+
+The quotes answer also carries `wallet_enabled` and `wallet_available`.
+
+```bash
+python resources/tests/test_boutique_wallet.py      # offline: fake couriers and a fake Razorpay
 ```
 
 ### ScaleEzy Inventory
@@ -206,8 +346,14 @@ Inventory `BOOKED` with the label and every status change, plus the cash collect
 
 How it runs:
 - **Booking:** right after a parcel is stored, with the cheapest courier from the partners its store is linked to
-  (only COD couriers for cash on delivery). A parcel that cannot be booked shows why (store not linked, no PIN code,
-  no email or HSN from Inventory, ...); fix it, then *book again*.
+  (only COD couriers for cash on delivery); if that partner clearly refuses, the other one. A parcel that cannot be
+  booked shows why (store not linked, no PIN code, no email or HSN from Inventory, ...); fix it, then *book again*.
+- **No clear answer** (a timeout, or a restart in the middle): the parcel is `UNKNOWN` and the partner is asked for our
+  own order number until it is clear. It cannot be booked again before that.
+- **Order numbers:** the partner gets `<dispatch number>-<8 characters>`, new for every attempt, because dispatch
+  numbers start again in every shop and all shops share our one account.
+- **A shop's own calls** are under `/api/v1/inventory/shops/{client_id}/...` (parcels, cancel, label, price, wallet, COD):
+  see [SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md).
 - **Updates to Inventory** are kept until accepted: sent in order per parcel, retried with growing gaps up to 12 times;
   a refusal (400 / 404) is not retried and shows as `failed_updates` on the parcel.
 - **Statuses:** Shiprocket / iThink are asked every 30 min and their wording becomes Inventory's statuses
@@ -225,7 +371,7 @@ python resources/tests/test_inventory_integration.py   # offline: fake Inventory
 ```
 
 Frontend, **Inventory** group: *Parcels* (state, problem, courier, label; *Book again*; cash received),
-*Store mapping* (store → Shiprocket pickup location / iThink warehouse, picked from your real lists) and
+*Link by hand* (store → Shiprocket pickup location / iThink warehouse, picked from your real lists) and
 *Shops & products* (switch a shop on / off; all products of a shop, by SKU, search).
 
 ### Shiprocket
@@ -324,6 +470,7 @@ python resources/tests/test_ithink_apis.py
 
 ### Architecture decisions
 
+- [Shipping wallet and safe booking](resources/docs/SHIPPING_WALLET.md): how it works, every case, endpoints, settings, and what to do before switching it on.
 - [Logistics plan](resources/docs/LOGISTICS_PLAN.md): destination, rules, steps and target API for the multi-partner logistics layer (Shiprocket, iThink Logistics, more later).
 - [ADR-001: Multi-provider logistics layer](resources/docs/adr/ADR-001-multi-provider-logistics-layer.md): one provider-neutral `logistics_app` (Shiprocket, iThink, more later) with cached, parallel rate comparison (~10–20 ms cached, ≈ 300 ms uncached), single-provider booking/tracking, and webhook-based tracking. Status: Proposed.
 
@@ -359,6 +506,179 @@ frontend/src/
 ```
 
 Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` (HTTP calls), `page.ts` (UI).
+
+---
+
+## 💰 Prices and GST
+
+In plain words, with everything else a client or staff member needs to know: **[the simple guide](resources/docs/GUIDE.md)**.
+
+### What the client pays
+
+**Courier's rate + our margin (₹10) + GST**, as one final number (`rules.price` in `src/wallet_app/rules.py`). The cash-on-delivery
+fee is already in the courier's rate. The price shown is the price charged, for 30 minutes.
+
+### GST, by courier partner
+
+GST (18%) is added only where the partner's amount does not have it already. Each partner has its own setting.
+
+| | iThink | Shiprocket |
+|---|---|---|
+| Setting | `ithink_rate_includes_gst` = **yes** | `shiprocket_rate_includes_gst` = **no** |
+| Why | Its answers: rate = (freight + 7.5% + COD fee) × 1.18, on 36 of 36 rows (11 December 2026) | Its answers do not say. **Check an invoice** |
+| GST is added on | Our margin | The rate and our margin |
+| Example | 148.73 + 10 + 1.80 = **₹160.53** | 247.22 + 10 + 46.30 = **₹303.52** |
+
+### Returns and extra weight
+
+| Charge | iThink | Shiprocket |
+|---|---|---|
+| Came back undelivered | The forward rate without the COD fee (it answers 0, so this is our estimate; `return_percent`) | Its `rto_charges` + GST |
+| Extra weight | The amount on its bill | The amount on its bill + GST |
+
+### Changing it
+
+Admin page → **Settings**, or `PUT /api/v1/staff/money/settings`. No deploy. New prices only: a price already set aside stays.
+
+---
+
+## 👥 User flows
+
+Who does what, step by step. This service has no screens for shops or boutiques: shops use **ScaleEzy Inventory**, boutiques
+use **CRM-B**, and staff use the **Platform Console**; their servers call this one. The API is ready; Inventory has
+its screens, CRM-B's wallet screens are still to be built. **Wallets are off until staff switch them on.** With no wallet, skip every step marked 💰; the rest is the same.
+
+`S` = `/api/v1/inventory/shops/{client_id}` · `M` = `/api/v1/staff/money` · `B` = `/api/v1/boutiques/{boutique_id}`
+
+```mermaid
+flowchart TD
+    P[Shop packs the order] --> H{"💰 Enough in the wallet?"}
+    H -- no --> WM[Waits for the shop's money]
+    WM -- shop recharges --> H
+    H -- "yes: price set aside" --> A[Ask the cheapest courier's partner]
+    A -- yes --> BK["Booked: price charged, label ready"]
+    A -- "a clear no" --> O{Another partner?}
+    O -- yes --> A
+    O -- no --> FIX["Needs attention: money free again"]
+    O -- "our account is empty" --> WS[Waits for ScaleEzy]
+    WS -- we recharge --> A
+    A -- no answer --> U["Checking: never sent twice"]
+    U -- it was booked --> BK
+    U -- it was not --> A
+    FIX -- fixed, book again --> H
+    BK --> T[Picked up, on the way, delivered]
+    BK -- cancelled before pickup --> R["Full price back"]
+    T -- could not deliver --> F{Try again or return?}
+    F -- try again --> T
+    F -- return --> RT["Back at the shop: return charge"]
+    T -- lost --> L["Shipping charge back, goods claimed"]
+```
+
+### A. ScaleEzy staff: start a shop
+
+1. Switch Logistics on for the shop: `PUT S`.
+2. Its stores register themselves (`STORE_REGISTRATION=on`); staff see only those with something to do: Clients, *Store
+   addresses*. Or link one by hand: `PUT S/pickups/{location_id}`. Until then its parcels say "ScaleEzy is setting up courier pickups".
+3. 💰 Open its wallet and switch it on: `PUT M/wallets/by-owner`, then `PATCH M/wallets/{id}` with `enforced: true`.
+4. 💰 If needed, give it its own margin (`POST M/margins`) or extra limit (`PATCH M/wallets/{id}`).
+
+### B. 💰 Shop owner: recharge the wallet
+
+**Online (a few seconds):**
+
+1. Enter an amount (at least ₹500): `POST S/wallet/recharges`. The answer opens Razorpay's payment window.
+2. Pay by UPI, card or bank there. The screen sends Razorpay's result to `.../{id}/verify`, and the money is in the wallet.
+3. Closed the window, lost the internet? We ask Razorpay ourselves every 5 minutes; a *Check* button (`.../{id}/sync`) asks now.
+
+**By bank transfer (staff confirm):**
+
+1. Pay ScaleEzy, then enter the amount and the payment's UTR number: `POST S/wallet/bank-recharges`. It waits as `PENDING`.
+2. Staff see the money in the bank and confirm: `POST M/recharges/{id}/confirm`. Wrong number: `/reject`, and it can be entered again.
+
+Either way, parcels that waited for money book by themselves, oldest first, and the statement shows every line: `GET S/wallet/entries`.
+
+### C. Packer: send an order
+
+1. Pick and pack in Inventory: choose the box, type the real weight.
+2. 💰 See the final price before closing the box, and whether the wallet has enough: `POST S/shipping-price`.
+3. Press **Packed**. Inventory sends the parcel here as a signed `parcel.ready` event.
+4. 💰 The price is set aside. The cheapest courier that serves the PIN is booked, usually within seconds.
+5. Print the label, `GET S/parcels/{id}/label`, and stick it on the box.
+6. The courier collects. It did not come: ask again, `POST S/parcels/{id}/pickup-request`.
+
+**Or the shop picks the courier** (Inventory sends `choose_courier: true`): after step 3 the parcel waits in the
+`to_book` tab. `GET S/parcels/{id}/prices` shows every courier, cheapest first; 💰 `POST S/parcels/{id}/book` books the one picked.
+
+### D. Shop: a parcel that was not booked
+
+The list is `GET S/parcels?tab=to_fix`. `message` says what is wrong and `can` says which buttons to show.
+
+| What the shop sees | What it does |
+|---|---|
+| Something is missing (PIN code, phone, email, HSN code), or no courier serves the PIN | Fixes the order. Parcel details are sent once, so it cancels this parcel (`/cancel`) and packs it again. If nothing in the parcel was wrong: `POST S/parcels/{id}/book-again` |
+| 💰 "Add ₹21 or more to your shipping wallet" | Recharges (flow B). The parcel goes by itself. Or cancels it and unpacks the box |
+| 💰 "Sending this parcel now costs ₹80 (it was ₹60)" | It waited over a day and the price went up. `POST .../accept-price`, or cancel |
+| "Checking with the courier" | Nothing. We ask the courier until it is clear; it is never booked twice |
+| "Booking is delayed. ScaleEzy is on it" | Nothing. Our own courier account is short, not the shop's wallet |
+
+### E. Shop: after booking
+
+1. **On the way:** statuses come every 30 minutes and go to Inventory: picked up, in transit, out for delivery, delivered.
+   `GET S/parcels/{id}` has the timeline.
+2. **Cancel before pickup:** `POST .../cancel`. 💰 The full price comes back once the courier confirms.
+3. **Cancel after pickup:** not possible. It can only come back as a return.
+4. **Wrong address** (before pickup, same PIN code): `PUT .../delivery-address`. Another PIN code: cancel and pack again.
+5. **Delivery failed:** `POST .../failed-delivery`, either *try again* (choose a day) or *return* (say why).
+6. **Came back:** 💰 the return charge shown at packing is taken. The shop puts the pieces back on the shelf.
+7. **Lost or damaged:** 💰 the shipping charge comes back. Staff claim the goods, and a paid claim is owed to the shop.
+8. **The courier found more weight:** 💰 the difference is charged with the courier's proof. The shop can dispute it for 3 days:
+   `POST S/wallet/weight-charges/{id}/dispute`. Won: the money comes back.
+
+Not every courier can do all of this; `can` in the answer says which.
+
+### F. Cash on delivery
+
+1. The courier collects the cash from the customer and pays it to ScaleEzy's bank.
+2. Staff record it: `POST M/cod/import/{day}` (iThink, once the money is in our bank) or `POST /api/v1/inventory/parcels/{id}/cash`.
+   Inventory then marks the order as paid.
+3. Staff send the shop its money and enter the transfer: `POST M/cod/{wallet_id}/payouts`. Only what has reached us can be paid.
+4. The shop sees expected, received, paid and late: `GET S/cod`.
+5. The customer paid the shop another way: `POST S/parcels/{id}/paid`, and the courier collects nothing.
+
+This cash is never mixed into the wallet. A shop's shipping debt is taken from it only if the shop agreed.
+
+### G. Boutique (CRM-B)
+
+1. Add a pickup address: `POST B/pickups`. Staff approve it (or nobody, with `STORE_REGISTRATION=on`), and it turns `READY` once a partner can collect there.
+2. On an order, enter the box and weight and compare couriers: `GET B/quotes`. 💰 The prices are ours, all included.
+3. Choose one and book: `POST B/shipments`. 💰 Too little in the wallet: it says how much to add, and nothing is sent.
+4. Print the label, follow the parcel, cancel, try again or return: `B/shipments/{id}/...`.
+5. No answer from the courier: the shipment is `UNKNOWN`. We settle it by ourselves after 5 minutes, or press *check*.
+6. 💰 Recharge as a shop does (flow B), and see every movement: `B/wallet`, `B/wallet/transactions`.
+
+A boutique always chooses its courier. A shop chooses when Inventory sends `choose_courier: true`; otherwise the cheapest is booked.
+
+### H. ScaleEzy staff: every day
+
+1. **What needs a person:** `GET M/issues`. Everything below also lands there.
+2. 💰 **Bank recharges to confirm:** `GET M/recharges?state=PENDING`, oldest first. Online ones need nobody.
+3. **Our courier accounts:** `GET M/accounts`. Under 3 days of spending is a warning, under 1 day is urgent. After recharging
+   Shiprocket or iThink, say so (`POST M/accounts/{account}/recharge`): waiting parcels then book by themselves.
+4. **Parcels waiting for us:** recharge, or approve a dearer courier with `POST M/parcels/{id}/approve-extra`.
+5. **Still unclear after an hour:** look in the partner's panel and say which it is: `POST M/parcels/{id}/decide`.
+6. 💰 **Extra weight, disputes, refunds, claims:** `POST M/parcel/{id}/weight-charge`, `/refund`, `/claim-paid`;
+   `POST M/weight-charges/{id}/decide`.
+7. 💰 **A mistake:** never edited. Add a second line with a reason (`POST M/wallets/{id}/corrections`), or move money that went to the
+   wrong shop (`/move`).
+8. **After each night:** look at what the 2:00 check found: books that do not add up, bills that differ, late cash, a double booking.
+
+### I. A shop leaves
+
+1. All its parcels must be finished and its disputes decided; until then `DELETE S` is refused, with the reason.
+2. `DELETE S` switches Logistics off.
+3. 💰 Money left in the wallet, or owed, goes on the staff list. Settle it outside, then bring the wallet to zero: `POST M/wallets/{id}/settle`.
+
+What happens in every single case, with the tests: [SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md).
 
 ---
 

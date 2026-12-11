@@ -6,10 +6,10 @@ export const dash = (value: unknown): string =>
   value === null || value === undefined || value === '' ? '—' : String(value);
 
 export const formatDate = (iso: string | null | undefined): string =>
-  iso ? new Date(iso).toLocaleString() : '—';
+  iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 
 export const rupees = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '—' : `₹${value.toFixed(2)}`;
+  value === null || value === undefined ? '—' : `${value < 0 ? '−' : ''}₹${Math.abs(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function page(title: string, ...children: Child[]): HTMLElement {
   return h('div', { class: 'page' }, h('header', { class: 'page-header' }, h('h1', {}, title)), ...children);
@@ -48,6 +48,12 @@ export interface Column<T> {
 
 export function table<T>(columns: Column<T>[], rows: T[], emptyText = 'Nothing to show'): HTMLElement {
   if (rows.length === 0) return h('p', { class: 'empty' }, emptyText);
+  // On a phone every line is a card: the first cell is its title, the others carry their own label.
+  const cell = (c: Column<T>, row: T) => {
+    const value = c.value(row);
+    const none = value === null || value === undefined || value === false || value === '—' || value === '';
+    return h('td', { ...align(c), 'data-label': c.label || null, 'data-none': none }, value);
+  };
   const align = (c: Column<T>) => ({ class: [c.align ? 'num' : '', c.wrap ? 'wrap' : ''].join(' ').trim() || null });
   return h(
     'div',
@@ -56,12 +62,12 @@ export function table<T>(columns: Column<T>[], rows: T[], emptyText = 'Nothing t
       'table',
       {},
       h('thead', {}, h('tr', {}, ...columns.map((c) => h('th', align(c), c.label)))),
-      h('tbody', {}, ...rows.map((row) => h('tr', {}, ...columns.map((c) => h('td', align(c), c.value(row)))))),
+      h('tbody', {}, ...rows.map((row) => h('tr', {}, ...columns.map((c) => cell(c, row))))),
     ),
   );
 }
 
-export function badge(text: string, kind: 'ok' | 'off' | 'neutral' = 'neutral'): HTMLElement {
+export function badge(text: string, kind: 'ok' | 'off' | 'warn' | 'neutral' = 'neutral'): HTMLElement {
   return h('span', { class: `badge badge-${kind}` }, text);
 }
 
@@ -187,11 +193,15 @@ export function describeError(error: unknown): { title: string; lines: string[];
         return where ? `${where} ${text}` : text.charAt(0).toUpperCase() + text.slice(1);
       })
     : [error.message];
-  if (status === 0) return { title: 'Backend not reachable', lines, hint: 'Start the backend (port 8001) and try again.' };
+  if (status === 0) return { title: 'No connection to the server', lines: ['Check the internet and try again.'], hint: null };
   if (status === 422) return { title: 'Please correct these details', lines, hint: null };
+  if (status === 401) return { title: 'Please sign in', lines, hint: null };
+  if (status === 403) return { title: 'Not allowed', lines, hint: null };
+  if (status === 429) return { title: 'Too many at once', lines, hint: null };
   if (status === 400 || status === 404 || status === 409) return { title: 'The request was not accepted', lines, hint: 'Check the details and try again.' };
   if (status === 502 || status === 503 || status === 504) return { title: 'Delivery partner problem', lines, hint: 'The partner did not respond or refused. Try again in a minute.' };
-  return { title: `Server error (HTTP ${status})`, lines, hint: 'See the backend logs for details.' };
+  console.error(error);
+  return { title: 'That did not go through', lines: ['Try again in a minute.'], hint: null };
 }
 
 export function errorBox(error: unknown, title?: string): HTMLElement {
@@ -237,16 +247,25 @@ export async function withBusy(target: HTMLButtonElement, task: () => Promise<vo
 }
 
 // Native <dialog> popup; `render` receives `close`. Removed from the page when closed (✕ button, close() or Esc).
-export function openModal(title: string, render: (close: () => void) => HTMLElement, size: 'md' | 'lg' = 'lg'): void {
+export function openModal(title: string, render: (close: () => void) => HTMLElement, size: 'sm' | 'md' | 'lg' = 'lg', onClose?: () => void): void {
   const closeButton = iconButton('x', 'Close');
   const dialog = h('dialog', { class: `modal modal-${size}` });
+  let told = false;
+  const gone = () => {
+    const toast = dialog.querySelector('.toast'); // a message outlives the popup it was said in
+    if (toast) document.body.append(toast);
+    dialog.remove();
+    if (!told) onClose?.();
+    told = true;
+  };
   const close = () => {
     if (dialog.open) dialog.close();
-    dialog.remove(); // don't rely only on the async 'close' event
+    gone(); // don't rely only on the async 'close' event
   };
   dialog.append(h('header', { class: 'modal-header' }, h('h2', {}, title), closeButton), h('div', { class: 'modal-body' }, render(close)));
   closeButton.addEventListener('click', close);
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', gone);
+  dialog.addEventListener('pointerdown', (e) => e.target === dialog && close()); // outside the card
   document.body.append(dialog);
   dialog.showModal();
 }

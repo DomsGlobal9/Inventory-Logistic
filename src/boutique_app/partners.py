@@ -1,7 +1,7 @@
 """Registering a boutique's pickup with every courier partner, behind one small interface
 (swapped for a fake in tests). Free calls only: nothing here is charged."""
 import re
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, Optional, Sequence, Set, Tuple
 from src.ithink_app.ithink_warehouse_app.schemas import AddWarehouseRequest
 from src.ithink_app.ithink_warehouse_app.services import ithink_warehouse_service
 from src.shiprocket_app.shiprocket_pickup_app.schemas import AddPickupLocationRequest
@@ -12,7 +12,12 @@ INDIA_ITHINK = 101
 
 def _key(text: Optional[str]) -> str:
     """Names compared loosely: 'Andhra  Pradesh' = 'andhra pradesh' = 'ANDHRA-PRADESH'."""
-    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower().replace("&", "and"))
+
+
+def _loose(text: Optional[str]) -> str:
+    """Tiruchirappalli = Tiruchirapally: double letters and y / i are not told apart."""
+    return re.sub(r"(.)\1+", r"\1", _key(text).replace("y", "i"))
 
 
 class PickupMatchError(ValueError):
@@ -24,6 +29,11 @@ class PickupPartners:
         answer = await shiprocket_pickup_service.list_pickup_locations()
         return {str(row.get("pickup_location") or "").strip().lower() for row in answer.get("pickup_locations", [])}
 
+    async def shiprocket_verified(self) -> Set[str]:
+        """The names of the pickup addresses whose phone Shiprocket has verified."""
+        answer = await shiprocket_pickup_service.list_pickup_locations()
+        return {str(row.get("pickup_location") or "").strip().lower() for row in answer.get("pickup_locations", []) if row.get("phone_verified")}
+
     async def add_shiprocket(self, name: str, pickup: Dict[str, Any]) -> Dict[str, Any]:
         """{"pickup_location": name, "phone_verified": bool}"""
         answer = await shiprocket_pickup_service.add_pickup_location(AddPickupLocationRequest(
@@ -34,14 +44,17 @@ class PickupPartners:
         return {"pickup_location": location.get("pickup_location") or name,
                 "phone_verified": bool(location.get("phone_verified"))}
 
-    async def ithink_ids(self, state: str, city: str) -> Tuple[int, int]:
-        """iThink's state and city IDs for the names the boutique typed."""
+    async def ithink_ids(self, state: str, city: str, others: Sequence[str] = ()) -> Tuple[int, int]:
+        """iThink's state and city IDs for these names. `others`: what else the place is called, tried in this order."""
         states = (await ithink_warehouse_service.list_states(INDIA_ITHINK)).get("states", [])
         state_id = next((s["id"] for s in states if _key(s["name"]) == _key(state)), None)
         if not state_id:
             raise PickupMatchError(f"iThink has no state called '{state}': choose iThink's state and city, then retry.")
         cities = (await ithink_warehouse_service.list_cities(state_id)).get("cities", [])
-        city_id = next((c["id"] for c in cities if _key(c["name"]) == _key(city)), None)
+        city_id = None
+        for key in (_key, _loose):  # as it is written, then with another spelling
+            by_name = {key(c["name"]): c["id"] for c in reversed(cities)}
+            city_id = city_id or next((by_name[key(name)] for name in (city, *others) if key(name) in by_name), None)
         if not city_id:
             raise PickupMatchError(f"iThink has no city called '{city}' in {state}: choose iThink's city, then retry.")
         return state_id, city_id

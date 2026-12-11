@@ -14,6 +14,7 @@ from src.inventory_app.services import (
     InventoryService, NotConfiguredError, ParcelBusyError, ParcelNotFoundError, inventory_service,
 )
 from src.inventory_app.signature import SignatureError
+from src.wallet_app.rules import WalletError
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ def to_http_exception(exc: Exception) -> HTTPException:
     """Map Inventory / parcel errors to the HTTP error our API returns."""
     if isinstance(exc, HTTPException):
         return exc
+    if isinstance(exc, WalletError):
+        return HTTPException(status_code=exc.status, detail={"message": exc.message, **exc.data} if exc.data else exc.message)
     if isinstance(exc, ParcelNotFoundError):
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     if isinstance(exc, ParcelBusyError):

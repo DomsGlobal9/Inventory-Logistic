@@ -53,6 +53,8 @@ class QuoteList(BaseModel):
     cheapest_quote_id: Optional[str] = None
     fastest_quote_id: Optional[str] = None
     partial: bool = Field(False, description="Some couriers did not answer in time: more may exist")
+    wallet_enabled: bool = Field(False, description="Booking is paid from the boutique's wallet (the option's rate)")
+    wallet_available: Optional[float] = Field(None, description="What a booking may cost now (₹), when enabled")
 
 
 class BookIn(BaseModel):

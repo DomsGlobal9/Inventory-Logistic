@@ -1,5 +1,7 @@
+import re
+from datetime import date
 from typing import Any, Dict, Optional
-from src.shiprocket_app.shiprocket_client import ShiprocketUnavailableError
+from src.shiprocket_app.shiprocket_client import ShiprocketAPIError, ShiprocketUnavailableError
 from src.shiprocket_app.shiprocket_courier_app.repository import ShiprocketCourierRepository
 from src.shiprocket_app.shiprocket_parsers import to_int, to_str
 
@@ -55,6 +57,25 @@ class ShiprocketCourierService:
         url = to_str(payload.get("label_url"))
         return {"created": bool(url) and to_int(payload.get("label_created")) == 1, "label_url": url,
                 "message": to_str(payload.get("response")) or to_str(payload.get("message")) or ""}
+
+    async def failed_delivery(self, awb: str, action: str, day: Optional[date] = None, remark: Optional[str] = None,
+                              phone: Optional[str] = None, address: Optional[str] = None) -> Dict[str, Any]:
+        """After a failed delivery: `reattempt` (on a day) or `return` (bring it back). Accepted only when Shiprocket
+        says so; its own documented answer is spelled "Data Updated Sucessfully"."""
+        again = action == "reattempt"
+        body = {"action": "re-attempt" if again else "return",
+                "comments": remark or (f"Please deliver again on {day}" if again else "Please send it back")}
+        if again:
+            body.update({k: v for k, v in (("deferred_date", day and day.isoformat()), ("phone", phone), ("address1", address)) if v})
+        try:
+            payload = await self.repository.ndr_action(awb, body)
+        except ShiprocketAPIError as exc:
+            if exc.status_code not in (400, 404, 409, 422):
+                raise
+            return {"accepted": False, "message": exc.message}
+        payload = payload if isinstance(payload, dict) else {}
+        status = str(payload.get("status") or "")
+        return {"accepted": bool(re.search(r"\bsuc+ess", status, re.IGNORECASE)), "message": to_str(payload.get("message")) or status}
 
     async def track_awb(self, awb: str) -> Dict[str, Any]:
         """Where a shipment is: Shiprocket's current status text and its latest scans."""

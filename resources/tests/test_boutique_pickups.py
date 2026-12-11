@@ -46,7 +46,7 @@ class FakePartners:
         self.taken.add(name.lower())
         return {"pickup_location": name, "phone_verified": False}
 
-    async def ithink_ids(self, state, city):
+    async def ithink_ids(self, state, city, others=()):
         if not self.match:
             raise PickupMatchError(f"iThink has no city called '{city}'")
         return 36, 4492

@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from src.boutique_app.schemas import (
     ApproveIn, BookingPickup, Boutique, BoutiqueIn, ImportIn, PickupEdit, PickupIn, PickupView, RejectIn, RetryIn,
     StaffPickupList, StaffPickupView,
@@ -36,11 +36,16 @@ class BoutiqueController:
     async def list_pickups(self, boutique_id: str, include_retired: bool) -> List[PickupView]:
         return [boutique_view(r) for r in await self._call(self.service.list_pickups(boutique_id, include_retired))]
 
-    async def add_pickup(self, boutique_id: str, body: PickupIn) -> PickupView:
-        return boutique_view(await self._call(self.service.add_pickup(boutique_id, body)))
+    async def add_pickup(self, boutique_id: str, body: PickupIn, background: BackgroundTasks) -> PickupView:
+        return self._started(await self._call(self.service.add_pickup(boutique_id, body)), background)
 
-    async def edit_pickup(self, boutique_id: str, pickup_id: int, body: PickupEdit) -> PickupView:
-        return boutique_view(await self._call(self.service.edit_pickup(boutique_id, pickup_id, body)))
+    def _started(self, row: Dict[str, Any], background: BackgroundTasks) -> PickupView:
+        """Answer now; the couriers are asked afterwards (when addresses are registered by themselves)."""
+        background.add_task(self.service.start, row)
+        return boutique_view(row)
+
+    async def edit_pickup(self, boutique_id: str, pickup_id: int, body: PickupEdit, background: BackgroundTasks) -> PickupView:
+        return self._started(await self._call(self.service.edit_pickup(boutique_id, pickup_id, body)), background)
 
     async def remove_pickup(self, boutique_id: str, pickup_id: int) -> None:
         await self._call(self.service.remove_pickup(boutique_id, pickup_id))

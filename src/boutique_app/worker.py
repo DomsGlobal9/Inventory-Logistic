@@ -1,10 +1,11 @@
-"""Background loop: asks iThink every ITHINK_RECHECK_SECONDS whether warehouses waiting for its
-approval are approved, so a pickup turns READY without anyone pressing a button. One per process,
+"""Background loop for boutiques' pickups and shops' stores: asks iThink every ITHINK_RECHECK_SECONDS whether
+warehouses waiting for its approval are approved, so a pickup turns READY without anyone pressing a button. One per process,
 like the Inventory worker; checking twice is harmless."""
 import asyncio
 import logging
 from typing import Optional
 from src.boutique_app.services import BoutiqueService, boutique_service
+from src.store_app.services import store_service
 from src.config.boutique_config import ITHINK_RECHECK_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class PickupWorker:
         while True:
             await asyncio.sleep(self.interval)
             try:
-                changed = await self.service.refresh_waiting()
+                changed = await self.service.refresh_waiting() + await store_service.work()
                 if changed:
                     logger.info("iThink approval check: %s pickup(s) changed", changed)
             except Exception:  # one bad round must not stop the loop

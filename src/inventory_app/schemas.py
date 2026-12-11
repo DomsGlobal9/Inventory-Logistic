@@ -10,7 +10,8 @@ ParcelStatus = Literal[
 # After these, nothing more happens to a parcel: we stop asking the partner where it is.
 FINAL_STATUSES = {"DELIVERED", "RTO_DELIVERED", "CANCELLED", "LOST"}
 
-ParcelState = Literal["READY", "BOOKING", "BOOKED", "NEEDS_ATTENTION"]
+ParcelState = Literal["READY", "BOOKING", "BOOKED", "NEEDS_ATTENTION", "UNKNOWN", "WAITING_FOR_MONEY",
+                      "WAITING_FOR_SCALEEZY", "WAITING_FOR_COURIER", "CANCELLED"]
 
 
 # ---------- Events from Inventory (POST /inventory/events) ----------
@@ -109,6 +110,8 @@ class ParcelReady(BaseModel):
     items: List[ParcelItem] = Field(..., min_length=1)
     sub_total: Optional[float] = None
     package: ParcelPackage
+    shipping_price_id: Optional[str] = Field(None, description="`price_id` of the price shown at packing (POST .../shipping-price)")
+    choose_courier: bool = Field(False, description="true: nothing is booked until the shop picks a price (GET .../prices, POST .../book)")
     packed_by: Optional[str] = None
     packed_at: Optional[str] = None
 
@@ -130,6 +133,7 @@ class CashCollectedRequest(BaseModel):
     """Cash on delivery that has reached us, for Inventory's `cod_collected` (their note, section 4)."""
 
     amount: float = Field(..., gt=0, description="₹ the courier collected and paid over")
+    by: Optional[str] = Field(None, max_length=200, description="Who saw the money arrive")
 
 
 # ---------- Shops, pickups, booking ----------
@@ -180,6 +184,13 @@ class ParcelView(BaseModel):
     booked_at: Optional[datetime] = None
     pending_updates: int = 0
     failed_updates: int = 0
+    shop_message: Optional[str] = Field(None, description="What the shop reads about it")
+    waiting_since: Optional[datetime] = None
+    price_changed: bool = False
+    price_paise: Optional[int] = Field(None, description="What the shop pays (wallet shops)")
+    cost_paise: Optional[int] = Field(None, description="The partner's rate it was priced on")
+    wallet_state: Optional[str] = Field(None, description="HELD, CHARGED or RELEASED")
+    attempts: Optional[List[Dict[str, Any]]] = Field(None, description="Every time a partner was asked to book it")
     payload: Optional[Dict[str, Any]] = None
 
 

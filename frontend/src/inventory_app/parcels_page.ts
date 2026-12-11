@@ -1,8 +1,10 @@
+import { ask } from '../core/ui';
 import { formValues, h, type Child } from '../core/dom';
 import {
-  alertBox, badge, button, card, dash, errorBox, field, formatDate, iconButton, keyValues, openModal, page, panel, resultArea,
-  rupees, table, viewButton, withBusy,
+  alertBox, badge, button, card, dash, errorBox, field, formatDate, keyValues, openModal, resultArea,
+  rupees, table, withBusy,
 } from '../core/components';
+import { row, rows, when } from '../core/ui';
 import { pager } from '../core/pagination';
 import { bookAgain as bookAgain_, getParcel, listParcels, recordCash } from './api';
 import { externalLink, PROVIDER_WORDS, shopInput, STATE_WORDS, stateBadge, statusText } from './shared';
@@ -10,8 +12,12 @@ import type { Parcel, ParcelItem, ParcelState } from './types';
 
 const PAGE_SIZE = 25;
 const FILTERS: { label: string; state: ParcelState | '' }[] = [
-  { label: 'All', state: '' },
+  { label: 'All parcels', state: '' },
   { label: STATE_WORDS.NEEDS_ATTENTION, state: 'NEEDS_ATTENTION' },
+  { label: STATE_WORDS.UNKNOWN, state: 'UNKNOWN' },
+  { label: STATE_WORDS.WAITING_FOR_MONEY, state: 'WAITING_FOR_MONEY' },
+  { label: STATE_WORDS.WAITING_FOR_SCALEEZY, state: 'WAITING_FOR_SCALEEZY' },
+  { label: STATE_WORDS.WAITING_FOR_COURIER, state: 'WAITING_FOR_COURIER' },
   { label: STATE_WORDS.READY, state: 'READY' },
   { label: STATE_WORDS.BOOKED, state: 'BOOKED' },
 ];
@@ -21,39 +27,13 @@ const parcelName = (p: Parcel) => p.dispatch_number || p.order_number || p.parce
 // ---------- The list ----------
 
 function renderList(parcels: Parcel[], onOpen: (p: Parcel) => void): HTMLElement {
-  return table<Parcel>(
-    [
-      {
-        label: 'Parcel',
-        value: (p) => h('div', {}, h('strong', {}, parcelName(p)), h('div', { class: 'muted' }, `${dash(p.order_number)} · ${formatDate(p.received_at)}`)),
-      },
-      { label: 'Shop', value: (p) => p.client_id },
-      {
-        label: 'State',
-        wrap: true,
-        value: (p) => h('div', {}, stateBadge(p.state), p.problem ? h('div', { class: 'muted' }, p.problem) : null),
-      },
-      {
-        label: 'Courier',
-        value: (p) => (p.awb ? h('div', {}, dash(p.courier_name), h('div', { class: 'muted' }, `${PROVIDER_WORDS[p.provider ?? ''] ?? dash(p.provider)} · AWB ${p.awb}`)) : '—'),
-      },
-      { label: 'Status', value: (p) => h('div', {}, statusText(p.status), p.status_at ? h('div', { class: 'muted' }, formatDate(p.status_at)) : null) },
-      {
-        label: 'Told Inventory',
-        value: (p) =>
-          p.failed_updates
-            ? badge(`${p.failed_updates} refused`, 'off')
-            : p.pending_updates
-              ? badge(`${p.pending_updates} waiting`)
-              : p.status
-                ? badge('Up to date', 'ok')
-                : '—',
-      },
-      { label: '', value: (p) => viewButton(() => onOpen(p)) },
-    ],
-    parcels,
-    'No parcels yet. They arrive here when a shop presses Packed in Inventory.',
-  );
+  return rows(parcels.map((p) => row({
+    title: parcelName(p),
+    sub: h('span', {}, `${p.client_id}. ${p.awb ? `${p.courier_name ?? PROVIDER_WORDS[p.provider ?? ''] ?? ''}, ${p.awb}` : when(p.received_at)}`, p.problem ? h('div', { class: 'text-off' }, p.problem) : null),
+    side: p.state === 'BOOKED' ? badge(statusText(p.status), p.status === 'DELIVERED' ? 'ok' : 'neutral') : stateBadge(p.state),
+    sideSub: p.failed_updates ? 'Inventory refused news' : null,
+    onOpen: () => onOpen(p),
+  })), 'No parcels here. They arrive when a shop presses Packed in Inventory.');
 }
 
 // ---------- One parcel ----------
@@ -75,8 +55,8 @@ function itemsTable(items: ParcelItem[] = []): HTMLElement {
 function bookAgain(p: Parcel, act: (task: () => Promise<Parcel>, done: string) => Promise<void>): HTMLElement {
   const again = button('Book again', {
     icon: 'truck',
-    onClick: (b) => {
-      if (!confirm(`Book ${parcelName(p)} again? The delivery partner charges its wallet.`)) return;
+    onClick: async (b) => {
+      if (!await ask(`Book ${parcelName(p)} again? The delivery partner charges its wallet.`)) return;
       void withBusy(b, () => act(() => bookAgain_(p.parcel_id), 'Booked.'));
     },
   });
@@ -149,8 +129,8 @@ function parcelDetail(p: Parcel, notice: Child, act: (task: () => Promise<Parcel
   );
 }
 
-function openParcel(parcelId: string, onChanged: () => void): void {
-  openModal(`Parcel ${parcelId}`, () => {
+function openParcel(parcelId: string, name: string, onChanged: () => void): void {
+  openModal(`Parcel ${name}`, () => {
     const body = resultArea();
     const show = (p: Parcel, notice: Child = null) => body.show(parcelDetail(p, notice, act));
     // Run an action, then show the parcel as it is now (the action's errors stay above it).
@@ -174,9 +154,7 @@ function openParcel(parcelId: string, onChanged: () => void): void {
 // ---------- The page ----------
 
 export function renderParcelsPage(): HTMLElement {
-  const notice = resultArea();
   const list = resultArea();
-  const count = badge('…');
   let state: ParcelState | '' = '';
   let pageNo = 1;
 
@@ -187,40 +165,21 @@ export function renderParcelsPage(): HTMLElement {
     list.loading();
     try {
       const data = await listParcels({ client_id: shop.input.value.trim() || undefined, state, limit: PAGE_SIZE, offset: (pageNo - 1) * PAGE_SIZE });
-      count.textContent = String(data.total);
       const pages = Math.max(Math.ceil(data.total / PAGE_SIZE), 1);
       list.show(
-        renderList(data.parcels, (p) => openParcel(p.parcel_id, () => void load())),
+        renderList(data.parcels, (p) => openParcel(p.parcel_id, parcelName(p), () => void load())),
         pager({ total: data.total, count: data.parcels.length, per_page: PAGE_SIZE, current_page: pageNo, total_pages: pages }, (n) => void load(n), 'parcel'),
       );
     } catch (error) {
-      count.textContent = '—';
       list.error(error);
     }
   };
 
-  const segments = FILTERS.map((f) => {
-    const b = h('button', { type: 'button', class: 'segment', 'aria-pressed': String(f.state === state) }, f.label);
-    b.addEventListener('click', () => {
-      state = f.state;
-      segments.forEach((s, i) => s.setAttribute('aria-pressed', String(FILTERS[i].state === state)));
-      void load(1);
-    });
-    return b;
-  });
   shop.input.addEventListener('change', () => void load(1));
 
-  const refresh = iconButton('refresh', 'Refresh', { onClick: (b) => withBusy(b, () => load()) });
+  const filter = h('select', { 'aria-label': 'Show' }, ...FILTERS.map((f) => h('option', { value: f.state }, f.label)));
+  filter.addEventListener('change', () => { state = filter.value as ParcelState | ''; void load(1); });
   void load();
 
-  return page(
-    'Inventory parcels',
-    panel(
-      'Parcels',
-      [count, refresh],
-      h('div', { class: 'toolbar' }, h('div', { class: 'segmented', role: 'group', 'aria-label': 'Show' }, ...segments), field('Shop', shop.el)),
-      notice.el,
-      list.el,
-    ),
-  );
+  return h('div', { class: 'stack' }, h('div', { class: 'form-row' }, field('Show', filter), field('Shop', shop.el)), list.el);
 }

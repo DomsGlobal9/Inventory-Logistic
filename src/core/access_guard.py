@@ -6,6 +6,11 @@
   before, so local work and the offline tests are unaffected.
 - Inventory's parcel events (SIGNED_PATHS) are signed with their own secret and checked by
   the inventory app; they skip the key but are rate limited by caller address.
+- Wallet money (/staff/money/..., /staff/wallets/...) needs a key from LOGISTICS_MONEY_KEYS: the keys shops' and
+  boutiques' servers hold cannot add money to a wallet.
+- People on the admin page sign in (src/staff_app) and send their sign-in as Authorization: Bearer. Owners may
+  do everything, staff everything but change wallet money. Whatever they send as `by` is replaced by who they
+  are, so nobody can sign with another name.
 - Limits per minute: every call per key; charged calls (booking) far lower per key; wrong
   keys per address, so a key cannot be guessed by trying many.
 - The root health check and the API docs stay open; they hold nothing secret.
@@ -15,16 +20,19 @@ Keys are compared in constant time and never logged: logs name a key by a short 
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import math
-from typing import Optional
+from typing import Any, Dict, Optional
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from src.config.security_config import (
-    API_KEY_HEADER, CHARGED_ENDPOINTS, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGNED_PATHS,
-    SecurityConfig, security_config,
+    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIXES, NEW_PASSWORD_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGN_IN_PATHS, STAFF_MAY,
+    PERSON_PER_MINUTE, SIGN_IN_PER_MINUTE, SIGNED_PATHS, SecurityConfig, security_config,
 )
 from src.core.rate_limit import RateLimiter
+from src.staff_app.passwords import TOKEN_PREFIX
+from src.staff_app.services import OWNER, signature, staff_service
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +64,7 @@ def client_ip(scope: Scope) -> str:
     return client[0] if client else "unknown"
 
 
-def _presented_key(scope: Scope) -> str:
+def presented_key(scope: Scope) -> str:
     key = _header(scope, API_KEY_HEADER)
     if key:
         return key
@@ -79,6 +87,37 @@ def _refuse(status: int, detail: str, retry_after: Optional[float] = None) -> JS
     return JSONResponse({"detail": detail}, status_code=status, headers=headers)
 
 
+def _money(path: str) -> bool:
+    return (path.rstrip("/") + "/").startswith(MONEY_PREFIXES)
+
+
+async def _signed_with(name: str, path: str, receive: Receive) -> Receive:
+    """The request with `by` in its JSON body replaced by the person who is signed in. Added only on the staff
+    calls, which ask for it: elsewhere a body may go on to a courier as it is."""
+    body, more = b"", True
+    while more:
+        message = await receive()
+        if message["type"] != "http.request":
+            return _once(message, receive)
+        body += message.get("body", b"")
+        more = message.get("more_body", False)
+    try:
+        data = json.loads(body)
+        if isinstance(data, dict) and ("by" in data or path.startswith("/api/v1/staff/")):
+            body = json.dumps({**data, "by": name}).encode()
+    except ValueError:
+        pass  # not JSON: the route says so
+    return _once({"type": "http.request", "body": body, "more_body": False}, receive)
+
+
+def _once(message: Dict[str, Any], then: Receive) -> Receive:
+    waiting = [message]
+
+    async def receive() -> Dict[str, Any]:
+        return waiting.pop() if waiting else await then()
+    return receive
+
+
 class AccessGuard:
     """Pure ASGI middleware, so streaming responses and background tasks pass through untouched."""
 
@@ -89,6 +128,8 @@ class AccessGuard:
         self.booking = RateLimiter(self.config.booking_per_minute, RATE_WINDOW_SECONDS)
         self.events = RateLimiter(self.config.events_per_minute, RATE_WINDOW_SECONDS)
         self.auth_failures = RateLimiter(self.config.auth_failures_per_minute, RATE_WINDOW_SECONDS)
+        self.people = RateLimiter(PERSON_PER_MINUTE, RATE_WINDOW_SECONDS)
+        self.sign_ins = RateLimiter(SIGN_IN_PER_MINUTE, RATE_WINDOW_SECONDS)
         if self.config.production and not self.config.api_keys:
             logger.error("LOGISTICS_API_KEYS is not set (or every key is too short). In production every "
                          "/api/v1 call is refused until it is set.")
@@ -99,11 +140,37 @@ class AccessGuard:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        refusal = self.check(scope["method"].upper(), scope["path"], scope)
+        method, path = scope["method"].upper(), scope["path"]
+        if path.startswith(PROTECTED_PREFIX) and method != "OPTIONS" and presented_key(scope).startswith(TOKEN_PREFIX):
+            refusal = await self.check_person(method, path, scope)
+            if refusal is None and method != "GET" and not path.startswith(NEW_PASSWORD_PREFIX):
+                receive = await _signed_with(signature(scope["state"]["staff"]), path, receive)
+        else:
+            refusal = self.check(method, path, scope)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+    async def check_person(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
+        """The same for someone signed in to the admin page. They are put into request.state.staff."""
+        ip = client_ip(scope)
+        try:
+            person = await staff_service.who(presented_key(scope))
+        except Exception:
+            logger.exception("A sign-in could not be checked")
+            return _refuse(503, "Your sign-in could not be checked just now. Try again in a minute.")
+        if person is None:
+            wait = self.auth_failures.hit(f"ip:{ip}")
+            return self._too_many(wait, path, f"ip:{ip}") if wait else _refuse(401, "Your sign-in has ended. Please sign in again.")
+        caller = f"staff:{person['id']}"
+        if person["must_change_password"] and not path.startswith(NEW_PASSWORD_PREFIX):
+            return _refuse(403, "Choose your own password first.")
+        if _money(path) and method != "GET" and person["role"] != OWNER and not STAFF_MAY.match(path):
+            logger.warning("Refused %s %s: %s is not an owner", method, path, person["email"])
+            return _refuse(403, "Only an owner can change wallet money. Ask an owner to do this.")
+        scope.setdefault("state", {})["staff"] = person
+        return self._limits(method, path, caller, self.people)
 
     def check(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
         """None to let the request through, or the response that refuses it."""
@@ -111,15 +178,19 @@ class AccessGuard:
             return None  # health check, docs, CORS preflight
 
         ip = client_ip(scope)
+        if (method, path.rstrip("/")) in SIGN_IN_PATHS:
+            wait = self.sign_ins.hit(f"ip:{ip}")
+            return self._too_many(wait, path, f"ip:{ip}") if wait else None
         if path.rstrip("/") in SIGNED_PATHS:
             wait = self.events.hit(f"ip:{ip}")
             return self._too_many(wait, path, f"ip:{ip}") if wait else None
 
         if self.config.keys_required:
-            if not self.config.api_keys:
+            if not self.config.api_keys and not self.config.money_keys:
                 return _refuse(503, "The API is not configured: LOGISTICS_API_KEYS is not set on the server.")
-            presented = _presented_key(scope)
-            if not presented or not self._known(presented):
+            presented = presented_key(scope)
+            money = self._in(self.config.money_keys, presented)
+            if not presented or not (self._in(self.config.api_keys, presented) | money):
                 wait = self.auth_failures.hit(f"ip:{ip}")
                 if wait:
                     return self._too_many(wait, path, f"ip:{ip}")
@@ -127,10 +198,16 @@ class AccessGuard:
                                "no API key" if not presented else "unknown API key")
                 return _refuse(401, f"Missing or invalid API key. Send it in the {API_KEY_HEADER} header.")
             caller = key_id(presented)
+            if _money(path) and not money:
+                logger.warning("Refused %s %s: %s may not move money", method, path, caller)
+                return _refuse(403, "This key may not use the staff money calls. They need a key from LOGISTICS_MONEY_KEYS.")
         else:
             return None  # development without keys: open and unlimited, exactly as before
 
-        wait = self.general.hit(caller)
+        return self._limits(method, path, caller)
+
+    def _limits(self, method: str, path: str, caller: str, general: Optional[RateLimiter] = None) -> Optional[JSONResponse]:
+        wait = (general or self.general).hit(caller)
         if wait:
             return self._too_many(wait, path, caller)
         if _is_charged(method, path):
@@ -139,10 +216,11 @@ class AccessGuard:
                 return self._too_many(wait, path, caller, booking=True)
         return None
 
-    def _known(self, presented: str) -> bool:
+    @staticmethod
+    def _in(keys: list, presented: str) -> bool:
         # Check every key (no early exit), each in constant time.
         matched = False
-        for key in self.config.api_keys:
+        for key in keys:
             matched |= hmac.compare_digest(presented.encode(), key.encode())
         return matched
 

@@ -26,6 +26,7 @@ UPDATE_MAX_ATTEMPTS = 12
 # often it asks the partners where booked parcels are.
 WORKER_INTERVAL_SECONDS = 30
 TRACKING_SYNC_SECONDS = 30 * 60
+TRACKING_MAX_BATCHES = 100  # of 50 parcels, in one round
 
 # Inventory accepts at most this many SKUs per products call.
 MAX_SKUS_PER_CALL = 50

@@ -41,6 +41,23 @@ class Settings(BaseSettings):
     # Shared secret Inventory signs parcel events with (their LOGISTICS_EVENTS_SECRET).
     INVENTORY_EVENTS_SECRET: SecretStr = SecretStr("")
 
+    # Razorpay: shops and boutiques recharge their shipping wallet (src/wallet_app), with ScaleEzy's own
+    # account. RAZORPAY_ENVIRONMENT (test / live) says which pair is used.
+    RAZORPAY_ENVIRONMENT: str = "test"
+    RAZORPAY_TEST_KEY_ID: str = ""
+    RAZORPAY_TEST_KEY_SECRET: SecretStr = SecretStr("")
+    RAZORPAY_PROD_KEY_ID: str = ""
+    RAZORPAY_PROD_KEY_SECRET: SecretStr = SecretStr("")
+    # The live server refuses test mode (test money would pay for real parcels), unless this is true.
+    RAZORPAY_ALLOW_TEST_RECHARGES: bool = False
+    # From the webhook set up in Razorpay's dashboard. Empty = the webhook is off; payments are
+    # then credited when Checkout reports back, or by the background check.
+    RAZORPAY_WEBHOOK_SECRET: SecretStr = SecretStr("")
+
+    # "on": a shop's store and a boutique's pickup address are registered with the courier partners by themselves
+    # (src/store_app). Off unless set, so an ordinary deploy never registers anything on the real accounts.
+    STORE_REGISTRATION: str = ""
+
     # Our own database (shops, parcels, events, updates). postgresql://... in production;
     # empty = a local SQLite file under resources/ (development only).
     DATABASE_URL: str = ""
@@ -50,6 +67,13 @@ class Settings(BaseSettings):
     # downtime. Each at least 32 characters. Empty = no check, which is refused in
     # production (ENVIRONMENT=production, or running on Render).
     LOGISTICS_API_KEYS: SecretStr = SecretStr("")
+    # Keys that may also use /staff/money/... (they add and take wallet money). Give one to the
+    # Platform Console's server only. Empty = those calls are refused wherever keys are required.
+    LOGISTICS_MONEY_KEYS: SecretStr = SecretStr("")
+    # The first person who may sign in to the admin page (src/staff_app). They choose their own password at
+    # the first sign-in. Changing STAFF_FIRST_PASSWORD later resets that account: the way back in.
+    STAFF_FIRST_EMAIL: str = ""
+    STAFF_FIRST_PASSWORD: SecretStr = SecretStr("")
     ENVIRONMENT: str = ""
     # Browser origins allowed to call the API (the admin screen). Comma-separated.
     CORS_ORIGINS: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5175,http://localhost:5175"

@@ -1,4 +1,5 @@
-import { API_BASE_URL, API_KEY } from '../config/env_config';
+import { API_BASE_URL } from '../config/env_config';
+import { session } from './session';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -47,7 +48,8 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   try {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (API_KEY) headers['X-API-Key'] = API_KEY;
+    const token = session.token();
+    if (token) headers.Authorization = `Bearer ${token}`;
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
@@ -60,6 +62,8 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', p
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = data?.detail ?? data;
+    // Twelve hours are over, or an owner switched this person off: back to the sign-in, whatever page this is.
+    if (response.status === 401 && session.token()) session.end('You were signed out. Please sign in again.');
     throw new ApiError(response.status, errorMessage(detail, response.status), detail);
   }
   return data as T;

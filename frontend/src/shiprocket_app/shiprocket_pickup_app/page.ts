@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h, formValues } from '../../core/dom';
 import { alertBox, badge, button, dash, field, iconButton, openModal, page, panel, resultArea, table, withBusy } from '../../core/components';
 import { addPickupLocation, listPickupLocations } from './api';
@@ -40,9 +41,9 @@ function renderAddForm(onAdded: (message: string) => void): HTMLElement {
     h('div', { class: 'form-footer actions form-actions' }, submit),
   );
 
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!confirm('This creates a permanent pickup address in your Shiprocket account (it cannot be deleted via API). Continue?')) return;
+    if (!await ask('This creates a permanent pickup address in your Shiprocket account (it cannot be deleted via API). Continue?')) return;
     const { address_2, ...values } = formValues(form);
     const body = { ...values, ...(address_2 ? { address_2 } : {}) } as unknown as AddPickupLocationRequest;
 

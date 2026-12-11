@@ -33,6 +33,10 @@ class RateLimiter:
         self._buckets[key] = (tokens, now)
         return (1 - tokens) / self.refill_per_second
 
+    def forget(self, key: str) -> None:
+        """Start again for `key`, as if it had never called."""
+        self._buckets.pop(key, None)
+
     def _prune(self, now: float) -> None:
         full = [key for key, (tokens, last) in self._buckets.items()
                 if tokens + (now - last) * self.refill_per_second >= self.capacity]

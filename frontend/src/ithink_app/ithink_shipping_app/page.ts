@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h, formValues } from '../../core/dom';
 import { alertBox, button, field, page, resultArea, withBusy, tabs } from '../../core/components';
 import { trackShipments } from '../ithink_orders_app/api';
@@ -61,7 +62,7 @@ function ndrTab(): HTMLElement {
     'div',
     { class: 'form-grid' },
     field('Reattempt date', h('input', { name: 'reattempt_date', type: 'date' })),
-    field('Time', h('input', { name: 'reattempt_time', type: 'time' })),
+    field('Time', h('input', { name: 'reattempt_time', type: 'text', placeholder: '14:30', pattern: '[0-2]?[0-9]:[0-5][0-9]' })),
     field('Customer mobile', h('input', { name: 'mobile', pattern: '\\d{10}', inputmode: 'numeric', maxlength: 10, placeholder: 'Optional' })),
     field('Address type', h('select', { name: 'address_type' }, h('option', { value: '' }, '—'), h('option', { value: 'home' }, 'Home'), h('option', { value: 'office' }, 'Office'))),
     field('Corrected address', h('input', { name: 'address', placeholder: 'Optional' })),
@@ -85,7 +86,7 @@ function ndrTab(): HTMLElement {
     result.el,
   );
   sync();
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const v = formValues(form);
     const body: NdrAction =
@@ -96,7 +97,7 @@ function ndrTab(): HTMLElement {
             reattempt_time: v.reattempt_time ? `${v.reattempt_time}:00` : undefined, mobile: v.mobile || undefined,
             address: v.address || undefined, address_type: (v.address_type || undefined) as NdrAction['address_type'],
           };
-    if (body.action === 'rto' && !confirm(`Return ${body.awb_number} to origin? RTO freight is charged.`)) return;
+    if (body.action === 'rto' && !await ask(`Return ${body.awb_number} to origin? RTO freight is charged.`)) return;
     void withBusy(submit, async () => {
       try {
         const r = await addNdrActions([body]);

@@ -21,7 +21,7 @@ def _common(row: Dict[str, Any]) -> Dict[str, Any]:
         "has_manifest": on_the_way and provider == "ithink",
         "can_change_address": provider == "shiprocket" and status in CANCELLABLE and bool(row.get("provider_order_id")),
         "can_mark_paid": provider == "ithink" and on_the_way and row.get("payment") == "cod",
-        "can_retry_delivery": provider == "ithink" and status == "FAILED_ATTEMPT",
+        "can_retry_delivery": bool(row.get("awb")) and status == "FAILED_ATTEMPT",
     }
 
 

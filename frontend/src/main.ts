@@ -1,6 +1,6 @@
 import './styles/main.css';
 import { applyTheme } from './core/theme';
-import { mountApp } from './app';
+import { startApp } from './app';
 
 applyTheme(); // before mounting, so the first paint is already in the saved theme
-mountApp(document.querySelector<HTMLDivElement>('#app')!);
+void startApp(document.querySelector<HTMLDivElement>('#app')!);

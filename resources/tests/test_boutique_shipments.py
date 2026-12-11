@@ -89,7 +89,7 @@ class FakePartners:
     async def manifest_url(self, provider, awb, shipment_id):
         return "https://docs.example/manifest.pdf" if provider == "ithink" else None
 
-    async def failed_delivery(self, awb, action, reattempt_date, remark, phone, address):
+    async def failed_delivery(self, provider, awb, action, reattempt_date, remark, phone, address):
         self.ndr = (awb, action, reattempt_date, remark, phone, address)
         return True, "accepted"
 

@@ -7,7 +7,7 @@ Both need the API key, like everything under /api/v1. Only the CRM's server hold
 decides which of the two a person may reach.
 """
 from typing import List, Optional
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import BackgroundTasks, APIRouter, Path, Query, Response, status
 from src.boutique_app.controller import boutique_controller
 from src.boutique_app.schemas import (
     ApproveIn, BookingPickup, Boutique, BoutiqueIn, ImportIn, PickupEdit, PickupIn, PickupStatus, PickupView,
@@ -35,9 +35,10 @@ async def list_pickups(boutique_id: str = BOUTIQUE_ID,
 
 
 @router.post("/boutiques/{boutique_id}/pickups", response_model=PickupView, status_code=status.HTTP_201_CREATED,
-             summary="Add a pickup address (waits for Scaleezy's approval)")
-async def add_pickup(body: PickupIn, boutique_id: str = BOUTIQUE_ID):
-    return await boutique_controller.add_pickup(boutique_id, body)
+             summary="Add a pickup address",
+             description="It waits for Scaleezy's approval (PENDING_APPROVAL); with STORE_REGISTRATION on it is registered by itself (VERIFYING).")
+async def add_pickup(body: PickupIn, background: BackgroundTasks, boutique_id: str = BOUTIQUE_ID):
+    return await boutique_controller.add_pickup(boutique_id, body, background)
 
 
 @router.patch(
@@ -46,8 +47,8 @@ async def add_pickup(body: PickupIn, boutique_id: str = BOUTIQUE_ID):
     description="A new address or phone on an approved pickup becomes a new version waiting for approval "
                 "(returned, with `replaces_id`); the current one keeps working until the new one is READY.",
 )
-async def edit_pickup(body: PickupEdit, pickup_id: int, boutique_id: str = BOUTIQUE_ID):
-    return await boutique_controller.edit_pickup(boutique_id, pickup_id, body)
+async def edit_pickup(body: PickupEdit, pickup_id: int, background: BackgroundTasks, boutique_id: str = BOUTIQUE_ID):
+    return await boutique_controller.edit_pickup(boutique_id, pickup_id, body, background)
 
 
 @router.delete("/boutiques/{boutique_id}/pickups/{pickup_id}", status_code=status.HTTP_204_NO_CONTENT,

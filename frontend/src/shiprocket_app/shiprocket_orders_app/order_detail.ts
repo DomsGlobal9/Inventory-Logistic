@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h, formValues } from '../../core/dom';
 import { alertBox, badge, button, dash, field, keyValues, resultArea, rupees, table, tabs, withBusy } from '../../core/components';
 import type { PickupLocation } from '../shiprocket_pickup_app/types';
@@ -107,8 +108,8 @@ function renderOrder(order: OrderDetail, pickups: PickupLocation[], reload: Noti
         icon: 'ban',
         variant: 'danger',
         small: true,
-        onClick: (b) => {
-          if (!confirm(`Cancel order #${order.id}? This cannot be undone.`)) return;
+        onClick: async (b) => {
+          if (!await ask(`Cancel order #${order.id}? This cannot be undone.`)) return;
           void withBusy(b, async () => {
             try {
               reload((await cancelOrders([order.id!])).message);

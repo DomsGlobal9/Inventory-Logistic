@@ -1,6 +1,7 @@
 """Database access for boutiques and their pickups (SQLAlchemy Core, Postgres and SQLite)."""
+from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Optional
-from sqlalchemy import and_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from src.boutique_app.models import boutique_pickups as pickups, boutiques
 from src.boutique_app.schemas import READY, RETIRED
 from src.core.db import get_engine
@@ -60,6 +61,15 @@ class BoutiqueRepository:
         async with get_engine().begin() as conn:
             await conn.execute(update(pickups).where(pickups.c.id == pickup_id).values(updated_at=utcnow(), **values))
         return await self.get_pickup(pickup_id)
+
+    async def claim(self, pickup_id: int) -> Optional[int]:
+        """Registering it starts now: which try this is, or None while someone else is at it."""
+        now = utcnow()
+        async with get_engine().begin() as conn:
+            done = await conn.execute(update(pickups).where(and_(
+                pickups.c.id == pickup_id, or_(pickups.c.busy_until.is_(None), pickups.c.busy_until < now),
+            )).values(busy_until=now + timedelta(minutes=10), tries=func.coalesce(pickups.c.tries, 0) + 1))
+            return (await conn.execute(select(pickups.c.tries).where(pickups.c.id == pickup_id))).scalar() if done.rowcount else None
 
     async def pending_replacement(self, pickup_id: int) -> Optional[Dict[str, Any]]:
         """A newer version of this pickup that is not settled yet (waiting, rejected or verifying)."""

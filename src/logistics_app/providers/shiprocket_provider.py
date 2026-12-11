@@ -1,4 +1,5 @@
 from typing import Any, Dict, List, Optional
+from fastapi import HTTPException
 from src.shiprocket_app.shiprocket_errors import call_shiprocket
 from src.shiprocket_app.shiprocket_courier_app.services import ShiprocketCourierService, shiprocket_courier_service
 from src.shiprocket_app.shiprocket_orders_app.schemas import CustomerAddress, OrderItem, OrderRequest
@@ -19,6 +20,7 @@ def _to_quote(courier: Dict[str, Any]) -> Quote:
         rate=courier.get("rate"),
         freight_charge=courier.get("freight_charge"),
         cod_charges=courier.get("cod_charges"),
+        rto_charges=courier.get("rto_charges"),
         estimated_delivery_days=courier.get("estimated_delivery_days"),
         etd=courier.get("etd"),
         mode=courier.get("mode"),
@@ -82,7 +84,12 @@ class ShiprocketProvider:
         if not created.get("shipment_id"):
             return {**base, "booked": False, "message": "Order created in Shiprocket, but it returned no shipment to book"}
         # The order exists from here on; if the courier booking fails it stays as a NEW order in Shiprocket.
-        assigned = await call_shiprocket(self.courier.assign_awb(created["shipment_id"], int(request.courier_id)))
+        try:
+            assigned = await call_shiprocket(self.courier.assign_awb(created["shipment_id"], int(request.courier_id)))
+        except HTTPException as exc:
+            # The caller must know the order is there, to cancel it before booking elsewhere.
+            exc.left_behind = {"provider_order_id": base["provider_order_id"], "shipment_id": base["shipment_id"]}
+            raise
         return {
             **base,
             "booked": assigned["assigned"],

@@ -1,10 +1,11 @@
 """Database access for the Inventory integration (SQLAlchemy Core, works on Postgres and SQLite)."""
-from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
+from src.config.inventory_config import TRACKING_SYNC_SECONDS
 from src.core.db import get_engine
 from src.inventory_app.models import events, parcels, pickups, shops, updates
 from src.inventory_app.schemas import FINAL_STATUSES, InventoryEventBatch
@@ -114,7 +115,9 @@ class InventoryRepository:
                         "parcel_id": parcel_id, "client_id": batch.clientId, "event_id": event.id,
                         "order_number": _text(event.payload.get("order_number"), 60),
                         "dispatch_number": _text(event.payload.get("dispatch_number"), 60),
-                        "payload": event.payload, "state": "READY", "received_at": now, "updated_at": now,
+                        "payload": event.payload,
+                        "state": "WAITING_FOR_COURIER" if event.payload.get("choose_courier") is True else "READY",
+                        "received_at": now, "updated_at": now,
                     }, ["parcel_id"]))
                     if created.rowcount:
                         new_parcels.append(parcel_id)
@@ -140,17 +143,16 @@ class InventoryRepository:
             total = (await conn.execute(count)).scalar_one()
             return total, [_row(r) for r in await conn.execute(query)]
 
-    async def claim_for_booking(self, parcel_id: str, from_states: Iterable[str]) -> bool:
-        """READY (or NEEDS_ATTENTION, when a person retries) → BOOKING, only if nobody else got there first."""
-        async with get_engine().begin() as conn:
-            result = await conn.execute(update(parcels).where(and_(
-                parcels.c.parcel_id == parcel_id, parcels.c.state.in_(list(from_states)),
-            )).values(state="BOOKING", problem=None, updated_at=utcnow()))
-            return result.rowcount == 1
-
     async def update_parcel(self, parcel_id: str, **values: Any) -> None:
         async with get_engine().begin() as conn:
             await conn.execute(update(parcels).where(parcels.c.parcel_id == parcel_id).values(updated_at=utcnow(), **values))
+
+    async def change_status(self, conn: AsyncConnection, parcel_id: str, before: Optional[str], status: str, at: datetime) -> bool:
+        """The parcel's new status, only if it is still where the caller saw it."""
+        done = await conn.execute(update(parcels).where(and_(
+            parcels.c.parcel_id == parcel_id, parcels.c.status.is_(None) if before is None else parcels.c.status == before,
+        )).values(status=status, status_at=at, tracked_at=utcnow(), updated_at=utcnow()))
+        return done.rowcount == 1
 
     async def ready_parcels(self, limit: int = 20) -> List[str]:
         async with get_engine().connect() as conn:
@@ -158,13 +160,21 @@ class InventoryRepository:
                                       .order_by(parcels.c.received_at).limit(limit))
             return [r.parcel_id for r in rows]
 
-    async def parcels_to_track(self, tracked_before: datetime, limit: int = 50) -> List[Dict[str, Any]]:
+    @staticmethod
+    def _due(tracked_before: datetime, provider: Optional[str] = None):
+        return and_(
+            parcels.c.provider == provider if provider else parcels.c.provider.is_not(None), parcels.c.state == "BOOKED", parcels.c.awb.is_not(None),
+            or_(parcels.c.status.is_(None), parcels.c.status.not_in(list(FINAL_STATUSES))),
+            or_(parcels.c.tracked_at.is_(None), parcels.c.tracked_at < tracked_before))
+
+    async def count_to_track(self, provider: str) -> int:
         async with get_engine().connect() as conn:
-            rows = await conn.execute(select(parcels).where(and_(
-                parcels.c.state == "BOOKED", parcels.c.awb.is_not(None),
-                or_(parcels.c.status.is_(None), parcels.c.status.not_in(list(FINAL_STATUSES))),
-                or_(parcels.c.tracked_at.is_(None), parcels.c.tracked_at < tracked_before),
-            )).order_by(parcels.c.tracked_at.is_not(None), parcels.c.tracked_at).limit(limit))
+            return (await conn.execute(select(func.count()).select_from(parcels).where(
+                self._due(utcnow() - timedelta(seconds=TRACKING_SYNC_SECONDS), provider)))).scalar_one()
+
+    async def parcels_to_track(self, tracked_before: datetime, limit: int = 50, provider: Optional[str] = None) -> List[Dict[str, Any]]:
+        async with get_engine().connect() as conn:
+            rows = await conn.execute(select(parcels).where(self._due(tracked_before, provider)).order_by(parcels.c.tracked_at.is_not(None), parcels.c.tracked_at).limit(limit))
             return [_row(r) for r in rows]
 
     # ---------- The outbox ----------

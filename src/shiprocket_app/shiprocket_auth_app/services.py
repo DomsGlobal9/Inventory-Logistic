@@ -1,8 +1,9 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from src.config.env_config import settings
+from src.config.shiprocket_config import SHIPROCKET_REFUSED_LOGIN_WAIT_SECONDS
 from src.shiprocket_app.shiprocket_client import ShiprocketAPIError
 from src.shiprocket_app.shiprocket_auth_app.models import ShiprocketToken
 from src.shiprocket_app.shiprocket_auth_app.repository import ShiprocketAuthRepository
@@ -21,6 +22,8 @@ class ShiprocketAuthService:
         self.repository = repository or ShiprocketAuthRepository()
         self._token: Optional[ShiprocketToken] = None
         self._lock = asyncio.Lock()
+        self._refused: Optional[ShiprocketAPIError] = None  # Shiprocket's last no to our email and password
+        self._refused_until: Optional[datetime] = None
 
     def _credentials(self) -> tuple:
         email = (settings.USEREMAIL or "").strip()
@@ -33,7 +36,16 @@ class ShiprocketAuthService:
 
     async def _login(self) -> ShiprocketToken:
         email, password = self._credentials()
-        payload = await self.repository.login(email, password)
+        try:
+            payload = await self.repository.login(email, password)
+        except ShiprocketAPIError as exc:
+            if exc.status_code in (400, 401, 403):
+                self._refused = exc
+                self._refused_until = datetime.now(timezone.utc) + timedelta(seconds=SHIPROCKET_REFUSED_LOGIN_WAIT_SECONDS)
+                logger.error("Shiprocket refused our login (%s). Check USEREMAIL and USERPASSWORD: they must be a Shiprocket "
+                             "API user. Not trying again for %d hours.", exc.message, SHIPROCKET_REFUSED_LOGIN_WAIT_SECONDS // 3600)
+            raise
+        self._refused = self._refused_until = None
         company_id = payload.get("company_id")
         self._token = ShiprocketToken(
             token=payload["token"],
@@ -45,13 +57,17 @@ class ShiprocketAuthService:
         return self._token
 
     async def get_token(self, force_refresh: bool = False) -> str:
-        """Return a usable token, logging in when none is cached or it is close to expiry."""
+        """Return a usable token, logging in when none is cached or it is close to expiry.
+        After a refused login the same refusal is given again without asking Shiprocket, until the wait
+        is over or a person logs in (`force_refresh`)."""
         if not force_refresh and self._token and self._token.is_usable():
             return self._token.token
 
         async with self._lock:
             if not force_refresh and self._token and self._token.is_usable():
                 return self._token.token
+            if not force_refresh and self._refused and datetime.now(timezone.utc) < self._refused_until:
+                raise ShiprocketAPIError(self._refused.status_code, self._refused.message, self._refused.payload)
             return (await self._login()).token
 
     def invalidate(self) -> None:

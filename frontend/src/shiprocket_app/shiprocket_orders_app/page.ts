@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h } from '../../core/dom';
 import { alertBox, badge, button, dash, editButton, openModal, page, panel, resultArea, rupees, searchBox, table, viewButton, withBusy } from '../../core/components';
 import { pager } from '../../core/pagination';
@@ -134,8 +135,8 @@ export function renderOrdersPage(): HTMLElement {
   const exportButton = button('Export', {
     icon: 'download',
     variant: 'secondary',
-    onClick: (b) => {
-      if (!confirm("Shiprocket will email a CSV of all orders to the API user's email. Continue?")) return;
+    onClick: async (b) => {
+      if (!await ask("Shiprocket will email a CSV of all orders to the API user's email. Continue?")) return;
       void withBusy(b, async () => {
         try {
           notice.show(alertBox('success', (await exportOrders()).message));

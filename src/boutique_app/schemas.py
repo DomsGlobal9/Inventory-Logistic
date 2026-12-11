@@ -110,6 +110,8 @@ class StaffPickupView(PickupView):
     ithink_warehouse_id: Optional[int] = None
     ithink_status: Optional[str] = None
     ithink_checked_at: Optional[datetime] = None
+    tries: Optional[int] = None
+    retry_at: Optional[datetime] = Field(None, description="A partner could not be reached: asked again by itself then")
     retired_at: Optional[datetime] = None
     partners: dict = Field(default_factory=dict, description="{partner: PartnerState}")
 
