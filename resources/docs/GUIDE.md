@@ -50,7 +50,12 @@ GST is 18%. **It is added only where it is not inside the price already**, and t
 | GST we add | ₹1.80 (18% of the margin) | ₹46.30 (18% of ₹257.22) |
 | **The client pays** | **₹160.53** | **₹303.52** |
 
-**To do: look at one Shiprocket invoice.**
+**Shiprocket: probably yes, but not proven** (looked at on 11 December 2026). Its support page gives plan prices without GST
+(₹26.27, ₹24.58, ₹22.88, ₹20.34); with 18% they are exactly ₹31, ₹29, ₹27 and ₹24. So its own price lists seem to be round
+numbers *with* GST, and the prices it answers us are round numbers too (₹247, ₹234, ₹293 and ₹0.22). Our account has no billed parcel
+yet, so there was no bill to check. If we say "yes" and are wrong, we lose about 18% on every parcel: so it stays "no" until checked.
+
+**To do: look at one Shiprocket invoice**, or at what the first real parcel takes from the Shiprocket balance.
 
 - GST is added on top of the shipping price: nothing to do.
 - GST is inside it: Settings → *Shiprocket's prices include GST* → **Yes**. That parcel then costs ₹259.02.
@@ -174,4 +179,5 @@ money, and they go by themselves once you have recharged and said so on Today.
 5. **The screen to pick a courier** is made by the Inventory team. It must not be switched on before this code is live: the
    older code would book the cheapest at once.
 6. **Linking store pickups by itself** is not built. Staff link each store by hand.
-7. **Written permission** from both courier companies to ship for many shops on one account.
+7. **A GST bill for clients** is not built. Other shipping platforms give one every month. What must be on it: ask the CA.
+8. **Written permission** from both courier companies to ship for many shops on one account.
