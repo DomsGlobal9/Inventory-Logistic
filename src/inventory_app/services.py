@@ -281,7 +281,10 @@ class InventoryService:
     async def map_pickup(self, client_id: str, location_id: str, request: PickupMappingRequest) -> Dict[str, Any]:
         if not request.shiprocket_location and not request.ithink_warehouse_id:
             raise ValueError("Give a Shiprocket pickup location, an iThink warehouse ID, or both")
-        return await self.repository.set_pickup(client_id, location_id, request.model_dump())
+        from src.store_app.services import store_service  # it uses this package's tables
+        link = await self.repository.set_pickup(client_id, location_id, request.model_dump())
+        await store_service.linked_by_hand(client_id, location_id)
+        return link
 
     async def list_pickups(self, client_id: str) -> List[Dict[str, Any]]:
         return await self.repository.list_pickups(client_id)

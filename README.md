@@ -73,6 +73,7 @@ Scaleezy-Logistic/
 │   ├── logistics_app/         # Provider-neutral layer: quotes across all partners + booking the chosen one
 │   ├── inventory_app/         # ScaleEzy Inventory: parcel events in, bookings + statuses back (see below)
 │   ├── boutique_app/          # CRM-B boutiques' pickup addresses: Scaleezy approves, we register with every partner
+│   ├── store_app/             # Shops' stores: addresses registered with both partners by themselves (shared with boutiques)
 │   └── wallet_app/            # Shipping wallets: prepaid money per shop / boutique, COD cash, our partner balances
 ├── frontend/                  # Vite + TypeScript UI for the API (see "Frontend" below)
 ├── resources/                 # Everything that isn't app code
@@ -100,6 +101,7 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
 | `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
+| `STORE_REGISTRATION` | `on` = pickup addresses of shops and boutiques are registered with the couriers by themselves. Empty = off |
 | `CORS_ORIGINS` | Browser origins allowed to call the API (the admin screen) |
 
 - **Answers:** `401` no or wrong key · `429` over a limit, with `Retry-After` (seconds) · `503` production with no key configured
@@ -184,11 +186,38 @@ Every case, the endpoints for the screens and the staff, the settings, and what 
 python resources/tests/test_shipping_wallet.py   # offline: fake couriers; WALLET_TEST_DATABASE_URL for Postgres
 ```
 
+### Pickup addresses that register themselves (shops and boutiques)
+
+A courier collects only from an address registered with it. With **`STORE_REGISTRATION=on`** a complete address is registered
+with Shiprocket and iThink by itself (free), and can be used as soon as **one** of them can collect from it.
+**Off by default:** details are kept and no partner is asked, so an ordinary deploy never registers anything.
+
+| Method | Endpoint | Who | Description |
+|---|---|---|---|
+| PUT | `/api/v1/inventory/shops/{client_id}/stores/{location_id}` | Inventory | `{name, contact_name, phone, email, address, pincode}`. The same again changes nothing. 400 says in words what to correct |
+| GET | `/api/v1/inventory/shops/{client_id}/stores` | Inventory | `READY`, `IN_PROGRESS` or `ACTION_NEEDED`, a `message` for the shop, `changing` while a new address is on its way. No partner is named |
+| DELETE | `/api/v1/inventory/shops/{client_id}/stores/{location_id}` | Inventory | The store was closed. The partners keep their copy; nothing uses it |
+| GET | `/api/v1/staff/stores?show=todo` | Staff | What a person has to do (`waiting`, `ready`, `all`) |
+| POST | `/api/v1/staff/stores/{id}/retry` · `/refresh` · `/phone-verified` · `/ask-shop` | Staff | Register again (optional iThink `state_id` / `city_id`), ask the partners now, the phone was verified, ask the shop to correct it |
+
+- **A new address or phone** is a new registration; the old one is used until the new one is ready. Moving back uses the old one again.
+- **A partner that is down** is asked again after 15 minutes, 30, 60 ... Staff are told after four tries, or at once when it refuses.
+- **What may need a person:** Shiprocket may want the phone verified in its panel (its API has no call for it); we read the
+  result every 15 minutes, or staff press *Phone is verified*. iThink approves each address itself.
+- **iThink's city** is matched by name against its own list, also by the town's older name (PIN 520001 is "NTR" in the postal list,
+  "Vijayawada" at iThink). No match: staff choose it.
+- **Linked by hand** (`PUT .../pickups/{location_id}`) counts as ready and is never registered again, unless the address changes.
+- **Boutiques:** with the switch on, their addresses need no approval; everything else below stays.
+
+```bash
+python resources/tests/test_store_registration.py   # offline: pretend partners; WALLET_TEST_DATABASE_URL for Postgres
+```
+
 ### Boutique pickup addresses (CRM-B)
 
 Every CRM-B boutique ships on Scaleezy's own Shiprocket and iThink accounts, so this service keeps the record of
 which pickup address belongs to which boutique (tables `boutiques`, `boutique_pickups`). A boutique adds an address
-→ **PENDING_APPROVAL** → Scaleezy staff approve it → we register it with every partner (free) → **VERIFYING** →
+→ **PENDING_APPROVAL** → Scaleezy staff approve it (with `STORE_REGISTRATION=on` nobody has to) → we register it with every partner (free) → **VERIFYING** →
 **READY** once any partner can collect from it (or **REJECTED**, with a reason the boutique sees). Partner names:
 `SCZ-<pickup id> <boutique>` in Shiprocket, `<boutique> (SCZ-<pickup id>)` in iThink.
 
@@ -342,7 +371,7 @@ python resources/tests/test_inventory_integration.py   # offline: fake Inventory
 ```
 
 Frontend, **Inventory** group: *Parcels* (state, problem, courier, label; *Book again*; cash received),
-*Store mapping* (store → Shiprocket pickup location / iThink warehouse, picked from your real lists) and
+*Link by hand* (store → Shiprocket pickup location / iThink warehouse, picked from your real lists) and
 *Shops & products* (switch a shop on / off; all products of a shop, by SKU, search).
 
 ### Shiprocket
@@ -548,8 +577,8 @@ flowchart TD
 ### A. ScaleEzy staff: start a shop
 
 1. Switch Logistics on for the shop: `PUT S`.
-2. Link each store to its Shiprocket pickup, its iThink warehouse, or both: `PUT S/pickups/{location_id}`. Until then its
-   parcels say "ScaleEzy is setting up courier pickups".
+2. Its stores register themselves (`STORE_REGISTRATION=on`); staff see only those with something to do: Clients, *Store
+   addresses*. Or link one by hand: `PUT S/pickups/{location_id}`. Until then its parcels say "ScaleEzy is setting up courier pickups".
 3. 💰 Open its wallet and switch it on: `PUT M/wallets/by-owner`, then `PATCH M/wallets/{id}` with `enforced: true`.
 4. 💰 If needed, give it its own margin (`POST M/margins`) or extra limit (`PATCH M/wallets/{id}`).
 
@@ -620,7 +649,7 @@ This cash is never mixed into the wallet. A shop's shipping debt is taken from i
 
 ### G. Boutique (CRM-B)
 
-1. Add a pickup address: `POST B/pickups`. Staff approve it, and it turns `READY` once a partner can collect there.
+1. Add a pickup address: `POST B/pickups`. Staff approve it (or nobody, with `STORE_REGISTRATION=on`), and it turns `READY` once a partner can collect there.
 2. On an order, enter the box and weight and compare couriers: `GET B/quotes`. 💰 The prices are ours, all included.
 3. Choose one and book: `POST B/shipments`. 💰 Too little in the wallet: it says how much to add, and nothing is sent.
 4. Print the label, follow the parcel, cancel, try again or return: `B/shipments/{id}/...`.

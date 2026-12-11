@@ -62,13 +62,13 @@ def customer_pincode(parcel: ParcelReady) -> str:
     raise ParcelProblem("The delivery address has no PIN code. Ask the shop for it, then book the parcel again")
 
 
-def split_address(text: str) -> tuple:
+def split_address(text: str, limit: int = ADDRESS_LINE_MAX) -> tuple:
     """One block of text → (line 1, line 2), cut at a comma or space when it is long."""
     text = re.sub(r"\s+", " ", text or "").strip(" ,")
-    if len(text) <= ADDRESS_LINE_MAX:
+    if len(text) <= limit:
         return text, None
-    cut = max(text.rfind(",", 0, ADDRESS_LINE_MAX), text.rfind(" ", 0, ADDRESS_LINE_MAX))
-    cut = cut if cut > 20 else ADDRESS_LINE_MAX
+    cut = max(text.rfind(",", 0, limit), text.rfind(" ", 0, limit))
+    cut = cut if cut > 20 else limit
     return text[:cut].strip(" ,"), text[cut:].strip(" ,") or None
 
 
@@ -139,7 +139,7 @@ def prepare(payload: Dict[str, Any], pickup: Optional[Dict[str, Any]]) -> Prepar
     if pickup is None:
         raise ParcelProblem(
             f"Store '{store}' (store ID {parcel.pickup.location_id}) is not linked to a partner pickup address yet. "
-            "Map it on the Store mapping page, then book again",
+            "See Clients, Store addresses, or link it by hand, then book again",
             shop=f"ScaleEzy is setting up courier pickups for {store}. You don't need to do anything.")
     if not pickup.get("shiprocket_location") and not pickup.get("ithink_warehouse_id"):
         raise ParcelProblem(f"Store '{store}' has neither a Shiprocket pickup location nor an iThink warehouse",

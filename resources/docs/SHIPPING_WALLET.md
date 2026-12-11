@@ -167,6 +167,7 @@ Answers never name a partner and never show our cost, so they can be shown as th
 | Screen | Call |
 |---|---|
 | Packing: the price | `POST S/shipping-price` → `price_paise`, `return_price_paise`, `enough`, `short_by_paise`, `price_id`. Put `price_id` into the `parcel.ready` payload as `shipping_price_id` (optional), so this price is the one charged |
+| A store's address | `PUT S/stores/{location_id}` and `GET S/stores` → `status`, `message`, `changing` (README, *Pickup addresses that register themselves*) |
 | Pick a courier | `GET S/parcels/{id}/prices` → `options` (`price_id`, `courier_name`, `price_paise`, `return_price_paise`, `estimated_delivery_days`, `cheapest`, `fastest`, `enough`, `short_by_paise`), `partial`, `valid_until`. 409: what to fix. 503: no courier answered |
 | Book it | `POST S/parcels/{id}/book` `{price_id, by}` → the parcel; its `state` says how it ended. 409 with `{message, short_by_paise}`: not enough money. 409 with a text: look at the prices again |
 | Tabs, with counts | `GET S/shipping-summary` (also the wallet and COD totals) |

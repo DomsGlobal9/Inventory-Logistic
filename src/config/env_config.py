@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # then credited when Checkout reports back, or by the background check.
     RAZORPAY_WEBHOOK_SECRET: SecretStr = SecretStr("")
 
+    # "on": a shop's store and a boutique's pickup address are registered with the courier partners by themselves
+    # (src/store_app). Off unless set, so an ordinary deploy never registers anything on the real accounts.
+    STORE_REGISTRATION: str = ""
+
     # Our own database (shops, parcels, events, updates). postgresql://... in production;
     # empty = a local SQLite file under resources/ (development only).
     DATABASE_URL: str = ""

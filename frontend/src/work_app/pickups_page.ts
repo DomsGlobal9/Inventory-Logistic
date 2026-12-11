@@ -31,7 +31,7 @@ export function openPickup(p: Pickup, done: () => void): void {
       p.status === 'PENDING_APPROVAL' ? h('p', { class: 'muted' }, 'Approving registers it with both couriers. They keep it for good, so check the phone number and PIN code.') : null,
       h('div', { class: 'modal-actions' },
         p.status === 'PENDING_APPROVAL' ? act('Approve', () => approvePickup(p.id), after) : null,
-        p.status === 'PENDING_APPROVAL' ? button('Refuse', { variant: 'secondary', onClick: () => { close(); openForm({ title: 'Refuse this address', fields: [{ name: 'reason', label: 'Why', hint: 'The boutique sees this and can send it again.' }], submit: 'Refuse', danger: true, save: async (v) => { await rejectPickup(p.id, v.reason); return 'Refused.'; } }, done); } }) : null,
+        p.status === 'PENDING_APPROVAL' || (p.status === 'VERIFYING' && p.problem) ? button('Refuse', { variant: 'secondary', onClick: () => { close(); openForm({ title: 'Refuse this address', fields: [{ name: 'reason', label: 'Why', hint: 'The boutique sees this and can send it again.' }], submit: 'Refuse', danger: true, save: async (v) => { await rejectPickup(p.id, v.reason); return 'Refused.'; } }, done); } }) : null,
         p.status === 'VERIFYING' && p.problem ? act('Try again', () => retryPickup(p.id), after) : null,
         p.status === 'VERIFYING' ? act('Ask the couriers again', () => refreshPickup(p.id), (x) => (x.status === 'READY' ? 'Ready now.' : 'Still being checked.'), true) : null));
   }, 'sm');

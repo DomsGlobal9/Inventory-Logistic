@@ -2,7 +2,7 @@ import { http } from '../core/http';
 import type { Recharge, RechargeStart, CheckoutSuccess, CheckReport } from '../wallet_app/types';
 import type {
   Account, AccountId, CodEntry, CodImport, CodRow, Entry, Issue, MoneySettings, Owner, Payment, PaymentState, Pickup, PickupStatus, Safety,
-  SettingsAnswer, Shipment, WalletRow, Weight, WeightState,
+  SettingsAnswer, Shipment, ShopStore, StoresShown, WalletRow, Weight, WeightState,
 } from './types';
 
 const M = '/api/v1/staff/money';
@@ -73,4 +73,12 @@ export const approvePickup = (id: number, ids: { ithink_state_id?: number; ithin
 export const rejectPickup = (id: number, reason: string) => http.post<Pickup>(`/api/v1/staff/pickups/${id}/reject`, { reason, by });
 export const retryPickup = (id: number) => http.post<Pickup>(`/api/v1/staff/pickups/${id}/retry`, {});
 export const refreshPickup = (id: number) => http.post<Pickup>(`/api/v1/staff/pickups/${id}/refresh`);
+
+// ---------- Shops' stores ----------
+const STORES = '/api/v1/staff/stores';
+export const listStores = (show: StoresShown) => http.get<{ registration_on: boolean; stores: ShopStore[] }>(STORES, { show });
+export const retryStore = (id: number, ithink_state_id?: number, ithink_city_id?: number) => http.post<ShopStore>(`${STORES}/${id}/retry`, { ithink_state_id, ithink_city_id, by });
+export const refreshStore = (id: number) => http.post<ShopStore>(`${STORES}/${id}/refresh`, { by });
+export const phoneVerified = (id: number) => http.post<ShopStore>(`${STORES}/${id}/phone-verified`, { by });
+export const askShop = (id: number, reason: string) => http.post<ShopStore>(`${STORES}/${id}/ask-shop`, { reason, by });
 export const listShipments = (q: { status?: string; boutique_id?: string }) => http.get<{ total: number; shipments: Shipment[] }>('/api/v1/staff/shipments', q);

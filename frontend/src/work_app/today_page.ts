@@ -16,6 +16,7 @@ const TITLES: Record<string, string> = {
   'partner-empty': 'Our courier account is empty',
   'partner-login': 'A courier refuses our login',
   claim: 'Claim a lost parcel',
+  'store-setup': 'A store address needs you',
   'delivery-failed': 'A failed delivery needs you',
   'weight-dispute': 'Extra weight is disputed',
   'settle-wallet': 'A shop has left with money in its wallet',
@@ -116,6 +117,8 @@ function actions(i: Issue, done: () => void): (HTMLElement | null)[] {
     }
     case 'delivery-failed':
       return [link('See it', about.startsWith('shipment:') ? 'parcels/boutiques' : 'parcels/shops'), settled];
+    case 'store-setup':
+      return [link('Open', 'clients/addresses')];
     case 'weight-dispute':
       return [link('Open', 'wallets/weight')];
     case 'settle-wallet':
@@ -156,13 +159,13 @@ function openAccount(a: Account, done: () => void): void {
 /** Addresses to approve, and approved ones a courier has a problem with. */
 async function openPickups(): Promise<Pickup[]> {
   const [fresh, checking] = await Promise.all([listPickups('PENDING_APPROVAL'), listPickups('VERIFYING')]);
-  return [...fresh.pickups, ...checking.pickups.filter((p) => p.problem)];
+  return [...fresh.pickups, ...checking.pickups.filter((p) => p.problem && (!p.retry_at || (p.tries ?? 0) >= 4))];
 }
 
 /** How many things wait, for the numbers in the menu. */
 export async function waiting(): Promise<{ today: number; wallets: number; clients: number }> {
   const [issues, payments, pickups] = await Promise.all([listIssues(), listPayments('PENDING'), openPickups()]);
-  return { today: issues.length + payments.length + pickups.length, wallets: payments.length, clients: pickups.length };
+  return { today: issues.length + payments.length + pickups.length, wallets: payments.length, clients: pickups.length + issues.filter((i) => i.kind === 'store-setup').length };
 }
 
 export function renderTodayPage(): HTMLElement {

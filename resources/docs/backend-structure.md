@@ -59,6 +59,7 @@ This is a separate project from the CRM: **FastAPI**, not Django, with its own g
 | `src/logistics_app/` | One layer over both partners: quotes and booking |
 | `src/inventory_app/` | Integration with ScaleEzy Inventory |
 | `src/boutique_app/` | CRM-B boutiques: pickup addresses and shipments |
+| `src/store_app/` | Shops' stores; registering pickup addresses with both partners, for shops and boutiques (`registration.py`) |
 | `src/wallet_app/` | Shipping wallets, COD cash, our partner balances |
 | `resources/` | Data files, docs and tests |
 | `frontend/` | The React frontend, not covered here |

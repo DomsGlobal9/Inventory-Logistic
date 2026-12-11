@@ -155,7 +155,7 @@ export function renderStoresPage(): HTMLElement {
   void load();
 
   return page(
-    'Store mapping',
+    'Link by hand',
     panel(
       'Stores',
       [count, iconButton('refresh', 'Refresh', { onClick: (b) => withBusy(b, load) }), button('Map a store', { icon: 'plus', onClick: () => openForm(null) })],

@@ -56,6 +56,7 @@ class Internet:
         self.status = {}                # awb -> the partner's words
         self.balance = "5000.00"
         self.calls = []
+        self.pickups, self.warehouses = [], []
         self.ndr, self.ndr_answer = [], httpx.Response(202, json={"status": "Data Updated Sucessfully"})  # their spelling
 
     # ---------- Shiprocket ----------
@@ -107,6 +108,12 @@ class Internet:
         if path.startswith("/ndr/") and path.endswith("/action"):
             self.ndr.append((path.split("/")[2], body))
             return self.ndr_answer
+        if path == "/settings/company/addpickup":
+            assert set(body) >= {"pickup_location", "name", "email", "phone", "address", "city", "state", "country", "pin_code"}, body
+            self.pickups.append({**body, "phone_verified": 0})
+            return httpx.Response(200, json={"success": True, "pickup_id": 1856901, "address": {"pickup_code": body["pickup_location"], "phone_verified": 0}})
+        if path == "/settings/company/pickup":
+            return httpx.Response(200, json={"data": {"shipping_address": self.pickups}})
         if path == "/orders/cancel":
             for n in body["ids"]:
                 order("id", n)["status"] = "CANCELED"
@@ -133,6 +140,16 @@ class Internet:
         if path == "/rate/check.json":
             return ok({"data": [{"logistic_name": "Delhivery", "service_type": "Surface", "prepaid": "Y", "cod": "Y", "pickup": "Y", "rate": self.it_rate,
                                  "freight_charges": self.it_freight or self.it_rate, "cod_charges": "0", "delivery_tat": "4"}], "edd_date": {"max_edd": "2026-12-15"}})
+        if path == "/state/get.json":
+            return ok({"data": [{"id": "36", "state_name": "TELANGANA"}, {"id": "28", "state_name": "Andhra Pradesh"}, {"id": "33", "state_name": "Tamil Nadu"}]})
+        if path == "/city/get.json":
+            return ok({"data": [{"id": n, "city_name": c} for n, c in {"36": [("4492", "HYDERABAD")], "28": [("51", "Eluru"), ("52", "Vijayawada")],
+                                                                          "33": [("61", "Tiruchirapally")]}[str(data["state_id"])]]})
+        if path == "/warehouse/add.json":
+            self.warehouses.append({**data, "id": str(501 + len(self.warehouses)), "status": "pending"})
+            return ok({"warehouse_id": 500 + len(self.warehouses)})
+        if path == "/warehouse/get.json":
+            return ok({"data": [x for x in self.warehouses if x["id"] == str(data["warehouse_id"])]})
         if path == "/order/add.json":
             if self.it_add:
                 answer, self.it_add = self.it_add, None
@@ -348,6 +365,33 @@ async def _(w, net):
     shop = await w.shop(50000)
     p = await w.send(shop, "gs-1")
     assert p["state"] == "BOOKED" and p["price_paise"] == 16053 and p["return_price_paise"] == 14873, p
+
+
+@case("a shop's store is registered through both partners' real calls, and used once approved and verified")
+async def _(w, net):
+    from src.store_app.services import store_service
+    settings.STORE_REGISTRATION = "on"
+    try:
+        store = {"name": "Main Store", "contact_name": "Jyoti", "phone": "9876543210", "email": "a@b.example", "pincode": "500034",
+                 "address": "Shop 12, Road No 3, Banjara Hills, Opposite the Old Water Tank, Near City Market, Second Floor"}
+        await w.post("/inventory/shops/real-1/stores/main", store, method="PUT")
+        sr, it = net.pickups[0], net.warehouses[0]
+        assert sr["pickup_location"] == "SCZ-S1 Main Store" and sr["city"] == "Hyderabad" and len(sr["address"]) <= 80 and sr["address_2"], sr
+        assert (it["company_name"], it["state_id"], it["city_id"], it["pincode"]) == ("Main Store (SCZ-S1)", "36", "4492", "500034"), it
+        assert (await w.get("/inventory/shops/real-1/stores"))[0]["status"] == "IN_PROGRESS"
+        await store_service.work()
+        assert (await w.get("/inventory/shops/real-1/stores"))[0]["status"] == "IN_PROGRESS"
+        it["status"], sr["phone_verified"] = "approved", 1
+        await store_service.work()
+        link = (await w.get("/inventory/shops/real-1/pickups"))[0]
+        assert link["shiprocket_location"] == "SCZ-S1 Main Store" and link["ithink_warehouse_id"] == 501, link
+        assert len(net.pickups) == len(net.warehouses) == 1
+        # iThink's list has the town's old name or another spelling (seen in its real list, 11 Dec 2026).
+        for n, (pin, city_id) in enumerate((("520001", "52"), ("620001", "61"))):  # our list calls them NTR and Tiruchirappalli
+            await w.post(f"/inventory/shops/real-1/stores/s{n}", {**store, "pincode": pin}, method="PUT")
+            assert net.warehouses[-1]["city_id"] == city_id and net.warehouses[-1]["pincode"] == pin, net.warehouses[-1]
+    finally:
+        settings.STORE_REGISTRATION = ""
 
 
 @case("a failed delivery is answered at Shiprocket in its own words; what it refuses is said, never taken as done")

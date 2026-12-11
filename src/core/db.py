@@ -62,6 +62,9 @@ def use_engine(engine: AsyncEngine) -> None:
 ADDED_COLUMNS = (
     ("wallets", "enforced_by"),
     ("wallets", "enforced_at"),
+    ("boutique_pickups", "tries"),
+    ("boutique_pickups", "retry_at"),
+    ("boutique_pickups", "busy_until"),
 )
 
 
@@ -84,6 +87,7 @@ async def create_tables() -> None:
     import src.wallet_app.models  # noqa: F401
     import src.inventory_app.booking_models  # noqa: F401
     import src.staff_app.models  # noqa: F401
+    import src.store_app.models  # noqa: F401
     async with get_engine().begin() as conn:
         await conn.run_sync(metadata.create_all)
         await conn.run_sync(_add_missing_columns)

@@ -16,7 +16,7 @@ function switchOnForm(onDone: (shop: Shop) => void): HTMLElement {
   const form = h(
     'form',
     { class: 'stack' },
-    alertBox('warning', 'From now on this shop packs its orders in Inventory and every parcel comes here to be booked. Set up its stores on the Store mapping page.'),
+    alertBox('warning', 'From now on this shop packs its orders in Inventory and every parcel comes here to be booked. The addresses of its stores arrive by themselves.'),
     h(
       'div',
       { class: 'form-grid' },

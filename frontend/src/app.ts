@@ -37,6 +37,7 @@ import { renderPaymentsPage } from './work_app/payments_page';
 import { renderWeightPage } from './work_app/weight_page';
 import { renderCodPage } from './work_app/cod_page';
 import { renderPickupsPage } from './work_app/pickups_page';
+import { renderStoreAddressesPage } from './work_app/stores_page';
 import { renderShipmentsPage } from './work_app/shipments_page';
 import { renderSettingsPage } from './work_app/settings_page';
 
@@ -84,7 +85,7 @@ const PARTS: Part[] = [
   { id: 'parcels', label: 'Parcels', icon: 'package', path: 'parcels/shops', pages: [{ path: 'parcels/shops', label: 'Shops', render: renderParcelsPage }, { path: 'parcels/boutiques', label: 'Boutiques', render: renderShipmentsPage }] },
   { id: 'wallets', label: 'Wallets', icon: 'wallet', path: 'wallets', pages: [{ path: 'wallets', label: 'Wallets', render: renderWalletsPage }, { path: 'wallets/payments', label: 'Payments', render: renderPaymentsPage }, { path: 'wallets/weight', label: 'Extra weight', render: renderWeightPage }] },
   { id: 'cod', label: 'COD cash', icon: 'cash', path: 'cod', pages: [{ path: 'cod', label: 'COD cash', render: renderCodPage }] },
-  { id: 'clients', label: 'Clients', icon: 'store', path: 'clients/pickups', pages: [{ path: 'clients/pickups', label: 'Boutique addresses', render: renderPickupsPage }, { path: 'clients/shops', label: 'Shops', render: renderShopsPage }, { path: 'clients/stores', label: 'Stores of shops', render: renderStoresPage }] },
+  { id: 'clients', label: 'Clients', icon: 'store', path: 'clients/pickups', pages: [{ path: 'clients/pickups', label: 'Boutique addresses', render: renderPickupsPage }, { path: 'clients/addresses', label: 'Store addresses', render: renderStoreAddressesPage }, { path: 'clients/shops', label: 'Shops', render: renderShopsPage }, { path: 'clients/stores', label: 'Link by hand', render: renderStoresPage }] },
   { id: 'couriers', label: 'Couriers', icon: 'truck', path: 'couriers', pages: [{ path: 'couriers', label: 'Couriers', render: renderCouriersPage }] },
   { id: 'settings', label: 'Settings', icon: 'settings', path: 'settings', pages: [{ path: 'settings', label: 'Settings', render: renderSettingsPage }] },
   { id: 'people', label: 'People', icon: 'users', path: 'people', pages: [{ path: 'people', label: 'People', render: renderPeoplePage }], ownersOnly: true },

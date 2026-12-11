@@ -170,8 +170,36 @@ export interface Pickup {
   reject_reason: string | null;
   problem: string | null;
   reviewed_by: string | null;
+  tries: number | null;
+  retry_at: string | null;
   created_at: string;
   partners: Record<string, { ready: boolean; reference: string | null; detail: string | null }>;
+}
+
+export type StoresShown = 'todo' | 'waiting' | 'ready' | 'all';
+export interface ShopStore {
+  id: number;
+  client_id: string;
+  shop_name: string | null;
+  location_id: string;
+  name: string | null;
+  contact_name: string;
+  phone: string;
+  email: string;
+  address: string;
+  address_2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  status: 'VERIFYING' | 'READY';
+  by_hand: boolean;
+  todo: string | null;
+  problem: string | null;
+  ask_shop: string | null;
+  can_retry: boolean;
+  phone_unverified: boolean;
+  partners: Pickup['partners'];
+  created_at: string;
 }
 
 export interface Shipment {

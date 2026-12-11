@@ -47,6 +47,10 @@ boutique_pickups = Table(
     Column("ithink_warehouse_id", Integer),
     Column("ithink_status", String(20)),              # pending / approved, as iThink says
     Column("ithink_checked_at", DateTime(timezone=True)),
+    # Registering by itself (src/store_app/registration.py). Added later, so they may be empty.
+    Column("tries", Integer),
+    Column("retry_at", DateTime(timezone=True)),
+    Column("busy_until", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("ready_at", DateTime(timezone=True)),

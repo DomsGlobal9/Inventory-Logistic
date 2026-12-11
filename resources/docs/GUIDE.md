@@ -112,7 +112,14 @@ Inventory says which way with each parcel. A boutique always picks its courier.
 **When we pick:** if the cheapest says no, the other company is tried at the same price for the shop; we pay up to ₹30 more
 ourselves. If the wallet is short, the parcel waits and goes by itself after a recharge.
 
-**A store needs a pickup address** registered with the couriers before anything can be booked from it. For shops, staff link it by hand.
+**A store or boutique needs a registered address** before anything can be booked from it. This happens by itself once it is switched on:
+
+1. The shop or boutique fills in its address, PIN code, mobile number and email.
+2. We register it with Shiprocket and iThink. It is free, and nobody has to approve it.
+3. As soon as one of them can collect there, parcels can be booked.
+
+A person is needed only when a courier refuses the address, or when Shiprocket wants the phone number verified. Staff see these on
+**Today**. If the shop moves, the old address works until the new one is ready.
 
 ## 6. After booking
 
@@ -143,7 +150,7 @@ On the admin page:
 | **Parcels** | All parcels of shops and boutiques |
 | **Wallets** | Payments to confirm, corrections, limits, extra weight |
 | **COD cash** | What each client is to be paid |
-| **Clients** | Shops, their stores, and boutique addresses to approve |
+| **Clients** | Shops, and the addresses of stores and boutiques that need a person |
 | **Couriers** | Looking things up, and booking by hand |
 | **Settings** | Margin, GST, limits |
 | **People** | Who may sign in. Owners can change money settings; staff cannot |
@@ -178,6 +185,7 @@ money, and they go by themselves once you have recharged and said so on Today.
 4. **One real parcel with each courier company.** So far everything was tested with pretend couriers; only the prices are real.
 5. **The screen to pick a courier** is made by the Inventory team. It must not be switched on before this code is live: the
    older code would book the cheapest at once.
-6. **Linking store pickups by itself** is not built. Staff link each store by hand.
+6. **Addresses that register themselves** are built, and switched off. Before switching on (`STORE_REGISTRATION=on`), try one real
+   store: how long iThink takes to approve, and whether Shiprocket really wants the phone verified, is not known yet.
 7. **A GST bill for clients** is not built. Other shipping platforms give one every month. What must be on it: ask the CA.
 8. **Written permission** from both courier companies to ship for many shops on one account.

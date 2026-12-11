@@ -1,4 +1,6 @@
 """Boutiques' pickup addresses: the boutique proposes, Scaleezy approves, we register.
+With STORE_REGISTRATION on, a complete address needs no approval: it goes straight to VERIFYING and is registered
+by itself, like a shop's store (src/store_app). Staff then see only what a partner refused.
 
     boutique adds an address ─► PENDING_APPROVAL ─► staff reject ─► REJECTED (edit = ask again)
                                       │
@@ -20,16 +22,14 @@ from src.boutique_app.schemas import (
     ADDRESS_FIELDS, LOCATION_FIELDS, PENDING_APPROVAL, READY, REJECTED, RETIRED, VERIFYING,
     ImportIn, PickupEdit, PickupIn,
 )
-from src.config.boutique_config import PICKUP_NAME_PREFIX
 from src.inventory_app.partners import describe_error
 from src.inventory_app.repository import utcnow
+from src.store_app.registration import ITHINK_APPROVED, ITHINK_PENDING, next_try, register, registration_on
 
 logger = logging.getLogger(__name__)
 
-SHIPROCKET_NAME_MAX = 36
-ITHINK_APPROVED = "approved"
-ITHINK_PENDING = "pending"
 REGISTERED = (VERIFYING, READY)
+AUTOMATIC = "automatic"  # `reviewed_by` of an address nobody had to approve
 
 
 class PickupError(Exception):
@@ -58,23 +58,9 @@ def partner_states(p: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return {"shiprocket": shiprocket, "ithink": ithink}
 
 
-def shiprocket_name(pickup_id: int, boutique_name: str, taken: Set[str]) -> str:
-    """'SCZ-12 Lakshmi Boutique', at most 36 characters, and not a name the account already
-    has (another environment on the same account could have used the same number)."""
-    base = f"{PICKUP_NAME_PREFIX}-{pickup_id} {boutique_name}".strip()[:SHIPROCKET_NAME_MAX].rstrip()
-    if base.lower() not in taken:
-        return base
-    for n in range(2, 100):
-        suffix = f"-{n}"
-        name = f"{base[:SHIPROCKET_NAME_MAX - len(suffix)].rstrip()}{suffix}"
-        if name.lower() not in taken:
-            return name
-    raise PickupError(409, f"No free Shiprocket name for pickup {pickup_id}")
-
-
-def ithink_company(pickup_id: int, boutique_name: str) -> str:
-    tag = f" ({PICKUP_NAME_PREFIX}-{pickup_id})"
-    return f"{boutique_name[:100 - len(tag)]}{tag}"
+def has_partner(p: Dict[str, Any]) -> bool:
+    """A partner has this address already, and it cannot be changed there."""
+    return bool(p.get("shiprocket_location") or p.get("ithink_warehouse_id"))
 
 
 def _clean(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -113,7 +99,23 @@ class BoutiqueService:
     async def add_pickup(self, boutique_id: str, data: PickupIn) -> Dict[str, Any]:
         await self._boutique(boutique_id)
         return await self.repository.insert_pickup({
-            "boutique_id": boutique_id, **_clean(data.model_dump()), "status": PENDING_APPROVAL, "is_default": False})
+            "boutique_id": boutique_id, **_clean(data.model_dump()), **self._new(), "is_default": False})
+
+    @staticmethod
+    def _new() -> Dict[str, Any]:
+        """Where a new or corrected address starts: waiting for staff, or registered by itself."""
+        values = {"reject_reason": None, "problem": None, "tries": 0, "retry_at": None, "busy_until": None}
+        if registration_on():
+            return {**values, "status": VERIFYING, "reviewed_by": AUTOMATIC, "reviewed_at": utcnow()}
+        return {**values, "status": PENDING_APPROVAL, "reviewed_by": None, "reviewed_at": None}
+
+    async def start(self, pickup: Dict[str, Any]) -> None:
+        """After an address arrived: register it, when that happens by itself and nobody was asked yet."""
+        if registration_on() and pickup["status"] == VERIFYING and not pickup["tries"]:
+            try:
+                await self._register(pickup, None, None)
+            except Exception:
+                logger.exception("Registering pickup %s failed", pickup["id"])
 
     async def edit_pickup(self, boutique_id: str, pickup_id: int, edit: PickupEdit) -> Dict[str, Any]:
         """The pickup as it now stands, or the new version waiting for approval."""
@@ -124,24 +126,22 @@ class BoutiqueService:
             raise PickupError(422, f"Cannot be empty: {', '.join(required)}")
         if pickup["status"] == RETIRED:
             raise PickupError(409, "This pickup address was removed or replaced: edit the current one")
-        if pickup["status"] in (PENDING_APPROVAL, REJECTED):
-            # Not registered anywhere yet: change it and ask for approval again.
-            return await self.repository.update_pickup(pickup_id, {
-                **changes, "status": PENDING_APPROVAL, "reject_reason": None, "reviewed_by": None, "reviewed_at": None})
+        if pickup["status"] in (PENDING_APPROVAL, REJECTED) and not has_partner(pickup):
+            # Not registered anywhere yet: change it and start again.
+            return await self.repository.update_pickup(pickup_id, {**changes, **self._new()})
         moved = any(field in changes and (changes[field] or None) != (pickup[field] or None) for field in LOCATION_FIELDS)
         if not moved:
             # Its name, contact or email: no new approval or registration needed.
-            return await self.repository.update_pickup(pickup_id, changes)
+            return await self.repository.update_pickup(pickup_id, {**changes, **(self._new() if pickup["status"] == REJECTED else {})})
         version = {field: pickup[field] for field in ADDRESS_FIELDS}
         version.update(changes)
         waiting = await self.repository.pending_replacement(pickup_id)
-        if waiting is not None:
-            return await self.repository.update_pickup(waiting["id"], {
-                **version, "status": PENDING_APPROVAL, "reject_reason": None, "reviewed_by": None, "reviewed_at": None,
-                "problem": None})
+        if waiting is not None and not has_partner(waiting) and not waiting["busy_until"]:
+            return await self.repository.update_pickup(waiting["id"], {**version, **self._new()})
+        if waiting is not None:  # a partner has that address already and cannot change it
+            await self.repository.retire([waiting["id"]])
         return await self.repository.insert_pickup({
-            "boutique_id": boutique_id, **version, "status": PENDING_APPROVAL, "is_default": False,
-            "replaces_id": pickup_id})
+            "boutique_id": boutique_id, **version, **self._new(), "is_default": False, "replaces_id": pickup_id})
 
     async def remove_pickup(self, boutique_id: str, pickup_id: int) -> None:
         pickup = await self._own(boutique_id, pickup_id)
@@ -193,8 +193,8 @@ class BoutiqueService:
 
     async def reject(self, pickup_id: int, by: str, reason: str) -> Dict[str, Any]:
         pickup = await self.staff_get(pickup_id)
-        if pickup["status"] != PENDING_APPROVAL:
-            raise PickupError(409, f"Only an address waiting for approval can be rejected (this one is {pickup['status']})")
+        if pickup["status"] not in (PENDING_APPROVAL, VERIFYING):
+            raise PickupError(409, f"Only an address that is not in use yet can be rejected (this one is {pickup['status']})")
         return await self.repository.update_pickup(pickup_id, {
             "status": REJECTED, "reject_reason": reason.strip(), "reviewed_by": by, "reviewed_at": utcnow()})
 
@@ -214,8 +214,11 @@ class BoutiqueService:
         return await self._check_ithink(pickup)
 
     async def refresh_waiting(self) -> int:
-        """The background loop: every pickup waiting for iThink's approval. How many changed."""
+        """The background loop: register what could not be registered yet (when that happens by itself), and ask about
+        every pickup waiting for a partner. How many changed."""
         changed = 0
+        if registration_on():
+            changed += await self._register_waiting()
         for pickup in await self.repository.list_pickups(statuses=list(REGISTERED)):
             if pickup.get("ithink_warehouse_id") and not ithink_ready(pickup):
                 try:
@@ -224,6 +227,24 @@ class BoutiqueService:
                     logger.warning("iThink check for pickup %s failed: %s", pickup["id"], describe_error(exc))
                     continue
                 changed += after["status"] != pickup["status"] or ithink_ready(after)
+        return changed
+
+    async def _register_waiting(self) -> int:
+        now, changed = utcnow(), 0
+        for pickup in await self.repository.list_pickups(statuses=[PENDING_APPROVAL, VERIFYING]):
+            if pickup["busy_until"] and pickup["busy_until"] > now:
+                continue
+            new = pickup["status"] == PENDING_APPROVAL  # it came while this was off
+            cut_off = pickup["busy_until"] is not None
+            if new:
+                pickup = await self.repository.update_pickup(pickup["id"], self._new())
+            untried = not has_partner(pickup) and not pickup["tries"] and not pickup["problem"]
+            if new or cut_off or untried or (pickup["retry_at"] and pickup["retry_at"] <= now):
+                try:
+                    await self._register(pickup, None, None)
+                    changed += 1
+                except Exception:  # one pickup must not stop the rest
+                    logger.exception("Registering pickup %s failed", pickup["id"])
         return changed
 
     async def import_pickup(self, boutique_id: str, data: ImportIn) -> Dict[str, Any]:
@@ -249,29 +270,18 @@ class BoutiqueService:
                         ithink_city_id: Optional[int]) -> Dict[str, Any]:
         """Add the pickup to each partner it is not with yet. A partner refusing is noted in
         `problem` (for staff to fix and retry); the others go ahead."""
-        values: Dict[str, Any] = {}
-        problems = []
-        boutique_name = pickup.get("boutique_name") or pickup["boutique_id"]
-        if not pickup.get("shiprocket_location"):
-            try:
-                taken = await self.partners.shiprocket_names()
-                answer = await self.partners.add_shiprocket(shiprocket_name(pickup["id"], boutique_name, taken), pickup)
-                values.update(shiprocket_location=answer["pickup_location"][:SHIPROCKET_NAME_MAX],
-                              shiprocket_phone_verified=answer["phone_verified"])
-            except Exception as exc:
-                problems.append(f"Shiprocket: {describe_error(exc)}")
-        if not pickup.get("ithink_warehouse_id"):
-            try:
-                if ithink_state_id and ithink_city_id:
-                    ids = (ithink_state_id, ithink_city_id)
-                else:
-                    ids = await self.partners.ithink_ids(pickup["state"], pickup["city"])
-                warehouse_id = await self.partners.add_ithink(ithink_company(pickup["id"], boutique_name), pickup, *ids)
-                values.update(ithink_warehouse_id=warehouse_id, ithink_status=ITHINK_PENDING, ithink_checked_at=utcnow())
-            except Exception as exc:
-                problems.append(f"iThink: {describe_error(exc)}")
-        values["problem"] = "; ".join(problems) or None
-        pickup = await self.repository.update_pickup(pickup["id"], values)
+        tries = await self.repository.claim(pickup["id"])
+        if tries is None:
+            return await self.repository.get_pickup(pickup["id"])  # it is being registered right now
+
+        async def save(values: Dict[str, Any]) -> None:
+            await self.repository.update_pickup(pickup["id"], values)
+        pickup = await self.repository.get_pickup(pickup["id"])
+        ids = (ithink_state_id, ithink_city_id) if ithink_state_id and ithink_city_id else None
+        problem, again = await register(self.partners, pickup, pickup["id"], pickup.get("boutique_name") or pickup["boutique_id"], save, ids,
+                                        tried_before=tries > 1)
+        pickup = await self.repository.update_pickup(pickup["id"], {
+            "problem": problem, "busy_until": None, "retry_at": next_try(tries) if again and registration_on() else None})
         return await self._settle(pickup)
 
     async def _check_ithink(self, pickup: Dict[str, Any]) -> Dict[str, Any]:
