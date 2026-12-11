@@ -8,6 +8,8 @@ use. Design: `PLAN-logistics.md`, section 13.
 **It is off.** After a deploy every shop ships as before until someone switches the wallet on. Safe booking
 (below) works for every shop at once.
 
+In plain words, for the owner and staff: [GUIDE.md](GUIDE.md).
+
 ## 1. In one minute
 
 1. The packer sees one final price before closing the box: courier rate + our margin + GST.

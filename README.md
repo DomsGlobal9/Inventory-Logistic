@@ -176,6 +176,7 @@ Shops and boutiques can pay for shipping from a prepaid wallet. **Off by default
 wallet is switched on. Booking is safe for everyone: an attempt is saved before the partner is asked, a timeout is
 checked instead of sent again, and the other partner is tried only after a clear no.
 
+In plain words, for the owner and staff: **[resources/docs/GUIDE.md](resources/docs/GUIDE.md)**.
 Every case, the endpoints for the screens and the staff, the settings, and what to do before switching it on:
 **[resources/docs/SHIPPING_WALLET.md](resources/docs/SHIPPING_WALLET.md)**.
 
@@ -479,11 +480,44 @@ Each feature folder mirrors the backend: `types.ts` (response shapes), `api.ts` 
 
 ---
 
+## 💰 Prices and GST
+
+In plain words, with everything else a client or staff member needs to know: **[the simple guide](resources/docs/GUIDE.md)**.
+
+### What the client pays
+
+**Courier's rate + our margin (₹10) + GST**, as one final number (`rules.price` in `src/wallet_app/rules.py`). The cash-on-delivery
+fee is already in the courier's rate. The price shown is the price charged, for 30 minutes.
+
+### GST, by courier partner
+
+GST (18%) is added only where the partner's amount does not have it already. Each partner has its own setting.
+
+| | iThink | Shiprocket |
+|---|---|---|
+| Setting | `ithink_rate_includes_gst` = **yes** | `shiprocket_rate_includes_gst` = **no** |
+| Why | Its answers: rate = (freight + 7.5% + COD fee) × 1.18, on 36 of 36 rows (11 December 2026) | Its answers do not say. **Check an invoice** |
+| GST is added on | Our margin | The rate and our margin |
+| Example | 148.73 + 10 + 1.80 = **₹160.53** | 247.22 + 10 + 46.30 = **₹303.52** |
+
+### Returns and extra weight
+
+| Charge | iThink | Shiprocket |
+|---|---|---|
+| Came back undelivered | The forward rate without the COD fee (it answers 0, so this is our estimate; `return_percent`) | Its `rto_charges` + GST |
+| Extra weight | The amount on its bill | The amount on its bill + GST |
+
+### Changing it
+
+Admin page → **Settings**, or `PUT /api/v1/staff/money/settings`. No deploy. New prices only: a price already set aside stays.
+
+---
+
 ## 👥 User flows
 
 Who does what, step by step. This service has no screens for shops or boutiques: shops use **ScaleEzy Inventory**, boutiques
-use **CRM-B**, and staff use the **Platform Console**; their servers call this one. The API is ready; the wallet screens in those
-apps are still to be built. **Wallets are off until staff switch them on.** With no wallet, skip every step marked 💰; the rest is the same.
+use **CRM-B**, and staff use the **Platform Console**; their servers call this one. The API is ready; Inventory has
+its screens, CRM-B's wallet screens are still to be built. **Wallets are off until staff switch them on.** With no wallet, skip every step marked 💰; the rest is the same.
 
 `S` = `/api/v1/inventory/shops/{client_id}` · `M` = `/api/v1/staff/money` · `B` = `/api/v1/boutiques/{boutique_id}`
 
@@ -593,7 +627,7 @@ This cash is never mixed into the wallet. A shop's shipping debt is taken from i
 5. No answer from the courier: the shipment is `UNKNOWN`. We settle it by ourselves after 5 minutes, or press *check*.
 6. 💰 Recharge as a shop does (flow B), and see every movement: `B/wallet`, `B/wallet/transactions`.
 
-A boutique chooses its courier; a shop gets the cheapest one automatically.
+A boutique always chooses its courier. A shop chooses when Inventory sends `choose_courier: true`; otherwise the cheapest is booked.
 
 ### H. ScaleEzy staff: every day
 
