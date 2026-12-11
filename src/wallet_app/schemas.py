@@ -38,6 +38,7 @@ class EntryView(BaseModel):
     held_after: int
     ref_kind: Optional[str] = None
     ref_id: Optional[str] = Field(None, description="The parcel (parcel_id) or the boutique's shipment (order number)")
+    ref_name: Optional[str] = Field(None, description="The number people know it by: the dispatch number, or the order number")
     utr: Optional[str] = None
     reason: Optional[str] = None
     created_at: datetime
@@ -74,6 +75,7 @@ class WeightView(BaseModel):
     id: int
     ref_kind: str
     ref_id: str
+    ref_name: Optional[str] = Field(None, description="The number people know it by")
     amount_paise: int
     packed_kg: Optional[str] = None
     charged_kg: Optional[str] = None

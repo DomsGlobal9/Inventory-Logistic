@@ -27,8 +27,8 @@ from typing import Any, Dict, Optional
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from src.config.security_config import (
-    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIXES, NEW_PASSWORD_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGN_IN_PATHS,
-    SIGN_IN_PER_MINUTE, SIGNED_PATHS, SecurityConfig, security_config,
+    API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIXES, NEW_PASSWORD_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGN_IN_PATHS, STAFF_MAY,
+    PERSON_PER_MINUTE, SIGN_IN_PER_MINUTE, SIGNED_PATHS, SecurityConfig, security_config,
 )
 from src.core.rate_limit import RateLimiter
 from src.staff_app.passwords import TOKEN_PREFIX
@@ -128,6 +128,7 @@ class AccessGuard:
         self.booking = RateLimiter(self.config.booking_per_minute, RATE_WINDOW_SECONDS)
         self.events = RateLimiter(self.config.events_per_minute, RATE_WINDOW_SECONDS)
         self.auth_failures = RateLimiter(self.config.auth_failures_per_minute, RATE_WINDOW_SECONDS)
+        self.people = RateLimiter(PERSON_PER_MINUTE, RATE_WINDOW_SECONDS)
         self.sign_ins = RateLimiter(SIGN_IN_PER_MINUTE, RATE_WINDOW_SECONDS)
         if self.config.production and not self.config.api_keys:
             logger.error("LOGISTICS_API_KEYS is not set (or every key is too short). In production every "
@@ -165,11 +166,11 @@ class AccessGuard:
         caller = f"staff:{person['id']}"
         if person["must_change_password"] and not path.startswith(NEW_PASSWORD_PREFIX):
             return _refuse(403, "Choose your own password first.")
-        if _money(path) and method != "GET" and person["role"] != OWNER:
+        if _money(path) and method != "GET" and person["role"] != OWNER and not STAFF_MAY.match(path):
             logger.warning("Refused %s %s: %s is not an owner", method, path, person["email"])
             return _refuse(403, "Only an owner can change wallet money. Ask an owner to do this.")
         scope.setdefault("state", {})["staff"] = person
-        return self._limits(method, path, caller)
+        return self._limits(method, path, caller, self.people)
 
     def check(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
         """None to let the request through, or the response that refuses it."""
@@ -205,8 +206,8 @@ class AccessGuard:
 
         return self._limits(method, path, caller)
 
-    def _limits(self, method: str, path: str, caller: str) -> Optional[JSONResponse]:
-        wait = self.general.hit(caller)
+    def _limits(self, method: str, path: str, caller: str, general: Optional[RateLimiter] = None) -> Optional[JSONResponse]:
+        wait = (general or self.general).hit(caller)
         if wait:
             return self._too_many(wait, path, caller)
         if _is_charged(method, path):

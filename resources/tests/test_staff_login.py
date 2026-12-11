@@ -234,6 +234,27 @@ async def _():
     await owner.ask("PUT", "/staff/money/settings", {"margin_paise": 1200, "by": "x"})
 
 
+@case("staff may say a problem is settled: that moves no money, and it is written with their name")
+async def _():
+    owner = await owner_page()
+    staff = await person(owner, "ravi@example.com")
+    from src.wallet_app import issues
+    await issues.open_issue("bill-differs", "bill-differs:x:1", "A bill differs")
+    issue = (await staff.ask("GET", "/staff/money/issues"))[0]
+    done = await staff.ask("POST", f"/staff/money/issues/{issue['id']}/close", {"note": "Asked them", "by": "x"})
+    assert done["state"] == "CLOSED" and done["closed_by"] == "Ravi (ravi@example.com)", done
+    for path in ("/staff/money/issues/1/close/../../settings", "/staff/money/issues/x/close"):
+        await staff.ask("POST", path, {"by": "x"}, expect=(403, 404))
+
+
+@case("a quick person is not stopped: one screen asks for many things at once")
+async def _():
+    page = Page(config=SecurityConfig(api_keys=[KEY], money_keys=[MONEY], production=True, rate_per_minute=5))
+    await page.sign_in(FIRST, FIRST_PASSWORD)
+    for _ in range(60):
+        await page.ask("GET", "/auth/me")
+
+
 @case("who did it is who is signed in, whatever the page says")
 async def _():
     owner = await owner_page()

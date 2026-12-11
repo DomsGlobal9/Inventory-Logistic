@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h, formValues } from '../../core/dom';
 import {
   alertBox, badge, button, dash, field, iconButton, keyValues, openModal, page, panel, resultArea, rupees, searchBox, table, tabs, viewButton, withBusy,
@@ -16,8 +17,8 @@ function orderDetail(o: Order, onChanged: (message: string) => void): HTMLElemen
   const paymentButton = o.awb && isCod(o)
     ? button('Mark as prepaid', {
         icon: 'wallet', variant: 'secondary', small: true,
-        onClick: (b) => {
-          if (!confirm(`Change ${o.awb} from COD to prepaid?`)) return;
+        onClick: async (b) => {
+          if (!await ask(`Change ${o.awb} from COD to prepaid?`)) return;
           void withBusy(b, async () => {
             try {
               onChanged((await updatePayment(o.awb!)).message);
@@ -95,8 +96,8 @@ function ordersTab(notice: ReturnType<typeof resultArea>, count: HTMLElement): {
   const from = h('input', { type: 'date', value: daysAgo(30), 'aria-label': 'From date' });
   const to = h('input', { type: 'date', value: isoDate(new Date()), 'aria-label': 'To date' });
 
-  const cancel = (o: Order) => (b: HTMLButtonElement) => {
-    if (!confirm(`Cancel ${o.awb}? Works only before the courier picks it up.`)) return;
+  const cancel = (o: Order) => async (b: HTMLButtonElement) => {
+    if (!await ask(`Cancel ${o.awb}? Works only before the courier picks it up.`)) return;
     void withBusy(b, async () => {
       try {
         const r = await cancelOrders([o.awb!]);

@@ -1,3 +1,4 @@
+import { ask } from '../core/ui';
 import { h, formValues } from '../core/dom';
 import { badge, button, card, dash, errorBox, field, keyValues, openModal, page, resultArea, rupees, table, withBusy } from '../core/components';
 import { getPincodeDetails } from '../pincode_app/api';
@@ -284,10 +285,10 @@ function renderCourierChoice(order: Omit<BookShipmentRequest, 'provider' | 'cour
         bookable(q) ? null : badge(q.provider === 'ithink' ? 'Pick an iThink warehouse' : 'Pick a Shiprocket pickup', 'off'),
       );
 
-    bookButton.addEventListener('click', () => {
+    bookButton.addEventListener('click', async () => {
       const q = chosen;
       if (!q) return;
-      if (!confirm(`Book ${q.courier_name} with ${partner(q.provider)} for ${rupees(q.rate)}?\n${partner(q.provider)} charges this to its wallet.`)) return;
+      if (!await ask(`Book ${q.courier_name} with ${partner(q.provider)} for ${rupees(q.rate)}?\n${partner(q.provider)} charges this to its wallet.`)) return;
       void withBusy(bookButton, async () => {
         try {
           const r = await bookShipment({ ...order, provider: q.provider, courier_id: q.courier_id });

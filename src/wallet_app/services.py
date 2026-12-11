@@ -11,6 +11,7 @@ from sqlalchemy import and_, select, update
 from sqlalchemy.exc import IntegrityError
 from src.config.wallet_config import WEIGHT_DISPUTE_DAYS
 from src.core.db import get_engine
+from src.inventory_app.models import parcels
 from src.inventory_app.repository import _row, utcnow
 from src.wallet_app import issues, rules
 from src.wallet_app.cod import cod_book
@@ -36,6 +37,19 @@ def clean_utr(raw: str) -> str:
     if not 6 <= len(utr) <= 40:
         raise WalletError(400, "Enter the payment's reference (UTR) number, as your bank app shows it.")
     return utr
+
+
+async def with_names(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`ref_name`: the number people know a parcel by (DSP-000041), not our long ID. Orders are known by theirs."""
+    ids = {r["ref_id"] for r in rows if r.get("ref_kind") == "parcel"}
+    names: Dict[str, Optional[str]] = {}
+    if ids:
+        async with get_engine().connect() as conn:
+            for p in await conn.execute(select(parcels.c.parcel_id, parcels.c.dispatch_number, parcels.c.order_number).where(parcels.c.parcel_id.in_(ids))):
+                names[p.parcel_id] = p.dispatch_number or p.order_number
+    for row in rows:
+        row["ref_name"] = names.get(row["ref_id"]) if row.get("ref_kind") == "parcel" else row.get("ref_id")
+    return rows
 
 
 class WalletService:
@@ -70,7 +84,7 @@ class WalletService:
 
     async def statement(self, wallet_id: int, before: Optional[int], limit: int, ref: Optional[Ref] = None) -> Dict[str, Any]:
         rows = await self.ledger.list_entries(wallet_id, before, limit, ref)
-        for row in rows:
+        for row in await with_names(rows):
             row["text"] = ENTRY_WORDS.get(row["kind"], row["kind"])
         return {"entries": rows, "next_before": rows[-1]["id"] if len(rows) == limit else None}
 
@@ -320,7 +334,7 @@ class WalletService:
                                   f"A weight charge can be disputed for {WEIGHT_DISPUTE_DAYS} days; that time is over.")
             row = await self._weight(weight_id, conn)
         await issues.open_issue("weight-dispute", f"weight:{weight_id}",
-                                f"The shop disputes the weight of {row['ref_kind']} {row['ref_id']}: {note}",
+                                f"The client disputes the weight of {(await with_names([row]))[0]['ref_name'] or row['ref_id']}: {note}",
                                 data={"weight_charge_id": weight_id})
         return row
 
@@ -344,7 +358,8 @@ class WalletService:
         if state:
             query = query.where(weights.c.state == state)
         async with get_engine().connect() as conn:
-            return [_row(r) for r in await conn.execute(query.order_by(weights.c.id.desc()).limit(200))]
+            rows = [_row(r) for r in await conn.execute(query.order_by(weights.c.id.desc()).limit(200))]
+        return await with_names(rows)
 
 
 wallet_service = WalletService()

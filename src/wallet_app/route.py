@@ -29,7 +29,7 @@ from src.wallet_app.schemas import (
     MarginRule, MoveMoney, OurRecharge, OwnerRef, Payout, PriceRequest, PriceView, RechargeRequest, RechargeView, RefundRequest, Settle, SettingsChange,
     ShopParcel, ShopParcelList, StaffRecharge, Statement, WalletChange, WalletView, WeightCharge, WeightView,
 )
-from src.wallet_app.services import wallet_service
+from src.wallet_app.services import wallet_service, with_names
 
 ClientId = Annotated[str, Path(min_length=1, max_length=100, description="Inventory's clientId for the shop")]
 ParcelId = Annotated[str, Path(min_length=1, max_length=100)]
@@ -428,7 +428,9 @@ async def staff_cod():
 
 @staff.get("/cod/{wallet_id}/entries", summary="One shop's COD book")
 async def cod_entries(wallet_id: int, before: Before = None, limit: Limit = 50):
-    return await call(cod_book.list_entries(wallet_id, before, limit))
+    async def entries():
+        return await with_names(await cod_book.list_entries(wallet_id, before, limit))
+    return await call(entries())
 
 
 @staff.post("/cod/import/{day}", summary="iThink paid out this day and the money is in our bank: record it, parcel by parcel")

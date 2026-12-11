@@ -23,12 +23,16 @@ SIGNED_PATHS = {"/api/v1/inventory/events", "/api/v1/razorpay/webhook"}
 # Signing in to the admin page (src/staff_app): nobody has a key or a sign-in yet. Limited by address.
 SIGN_IN_PATHS = {("GET", "/api/v1/auth/state"), ("POST", "/api/v1/auth/login")}
 SIGN_IN_PER_MINUTE = 30
+# A person on the admin page: one screen asks for up to ten things at once. (Servers: RATE_LIMIT_PER_MINUTE.)
+PERSON_PER_MINUTE = 400
 # All a person may do before they have replaced the password we gave them.
 NEW_PASSWORD_PREFIX = "/api/v1/auth/"
 
 # Wallet money is added, taken and paid out here: only with a key from LOGISTICS_MONEY_KEYS,
 # or by an owner who is signed in (staff may look).
 MONEY_PREFIXES = ("/api/v1/staff/money/", "/api/v1/staff/wallets/")
+# The one thing there that moves no money: staff say that a problem is settled.
+STAFF_MAY = re.compile(r"^/api/v1/staff/money/issues/\d+/close/?$")
 
 # Calls that spend money from a partner wallet: their own, much lower limit per key.
 CHARGED_ENDPOINTS: List[Tuple[str, Pattern[str]]] = [

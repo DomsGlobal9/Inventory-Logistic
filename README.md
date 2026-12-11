@@ -118,6 +118,24 @@ python resources/tests/test_api_security.py   # offline: a stand-in app, no part
 python resources/tests/test_staff_login.py    # offline: signing in, owners and staff
 ```
 
+### The admin screen (`frontend/`)
+
+For ScaleEzy's own staff, on a computer or a phone:
+
+| Menu | What is there |
+|---|---|
+| **Today** | Everything that needs a person, each with the button that settles it; our money at Shiprocket, iThink and the bank |
+| **Parcels** | Shops' parcels, boutiques' shipments |
+| **Wallets** | Every client's wallet: add a payment, pay online, correct, limits, move, share; payments to confirm; extra weight |
+| **COD cash** | What each client is to be paid; reading iThink's payout |
+| **Clients** | Boutique addresses to approve, shops, stores of shops |
+| **Couriers** | Looking things up at Shiprocket and iThink, booking by hand |
+| **Settings** | Margin, GST, limits, who pays Razorpay's fee, with who changed what |
+| **People** | Who may sign in |
+
+A page is a file in `<name>_app/` registered in `src/app.ts`. Write plain `<select>`, `<input type="date">` and `<input list>`:
+`core/controls.ts` dresses them in our look. Forms, questions and lists: `core/ui.ts`.
+
 ### Signing in to the admin screen
 
 People sign in with an email and a password (`src/staff_app`). Two kinds: an **owner** may do everything; **staff** do the daily
@@ -272,8 +290,7 @@ It needs no API key (it is signed instead).
 `/staff/wallets` needs a key from `LOGISTICS_MONEY_KEYS`. The admin page builds its key into the page, so put a money key
 there only on a computer or address nobody else can open.
 
-The quotes answer also carries `wallet_enabled` and `wallet_available`. The frontend's **Boutiques → Wallets** page
-lists every wallet, switches charging, records adjustments, recharges through Checkout and shows the history.
+The quotes answer also carries `wallet_enabled` and `wallet_available`.
 
 ```bash
 python resources/tests/test_boutique_wallet.py      # offline: fake couriers and a fake Razorpay

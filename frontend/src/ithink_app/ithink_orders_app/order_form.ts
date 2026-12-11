@@ -1,3 +1,4 @@
+import { ask } from '../../core/ui';
 import { h, formValues } from '../../core/dom';
 import { alertBox, button, field, resultArea, rupees, withBusy } from '../../core/components';
 import { getPincodeDetails } from '../../pincode_app/api';
@@ -120,7 +121,7 @@ export function renderIThinkOrderForm(mode: OrderFormMode, onSaved: (message: st
     recalc();
   });
 
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const v = formValues(form);
     const products = readItems(items).map((i) => ({ name: i.name, sku: i.sku, quantity: i.units, price: i.selling_price, hsn_code: v.hsn_code }));
@@ -142,7 +143,7 @@ export function renderIThinkOrderForm(mode: OrderFormMode, onSaved: (message: st
       total_discount: discount,
       reseller_name: v.reseller_name || undefined,
     };
-    if (booking && !confirm(`Book a courier for ${body.order_number}? The freight is charged to the iThink wallet.`)) return;
+    if (booking && !await ask(`Book a courier for ${body.order_number}? The freight is charged to the iThink wallet.`)) return;
 
     void withBusy(submit, async () => {
       try {

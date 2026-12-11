@@ -10,7 +10,7 @@ function frame(title: string, intro: string, ...children: (HTMLElement | null)[]
   return h(
     'main',
     { class: 'gate' },
-    h('p', { class: 'brand' }, 'Scaleezy ', h('span', {}, 'Logistics')),
+    h('p', { class: 'brand' }, 'ScaleEzy ', h('span', {}, 'Logistics')),
     h('section', { class: 'card gate-card' }, h('div', {}, h('h1', {}, title), h('p', { class: 'muted' }, intro)), ...children),
   );
 }

@@ -1,3 +1,4 @@
+import { ask } from '../core/ui';
 import { formValues, h } from '../core/dom';
 import {
   alertBox, badge, button, card, dash, field, formatDate, iconButton, keyValues, openModal, page, panel, resultArea,
@@ -73,12 +74,12 @@ function shopsPanel(): HTMLElement {
     }
   };
 
-  const toggle = (s: Shop, on: boolean, b: HTMLButtonElement) => {
+  const toggle = async (s: Shop, on: boolean, b: HTMLButtonElement) => {
     const who = s.name ?? s.client_id;
     const question = on
       ? `Switch Logistics on for ${who} in Inventory?`
       : `Switch Logistics off for ${who} in Inventory?\n\nInventory will refuse our updates for its parcels from then on, so finish open parcels first.`;
-    if (!confirm(question)) return;
+    if (!await ask(question)) return;
     void withBusy(b, async () => {
       try {
         await (on ? switchShopOn(s.client_id) : switchShopOff(s.client_id));
@@ -141,7 +142,7 @@ function allProducts(shop: ReturnType<typeof shopInput>): HTMLElement {
     'form',
     { class: 'form-row' },
     field('Store', h('input', { name: 'location_id', placeholder: 'Optional location_id' }), 'Stock of one store only'),
-    field('Changed since', h('input', { name: 'updated_since', type: 'datetime-local' }), 'Optional: only products changed after this'),
+    field('Changed since', h('input', { name: 'updated_since', type: 'date' }), 'Optional: only products changed after this'),
     submit,
   );
   let rows: Product[] = [];
