@@ -243,8 +243,7 @@ Starting values are in `src/config/wallet_config.py`. **The owner has not confir
    words for "not enough balance" (`NO_BALANCE_WORDS`; today's are a guess, and a miss only means `NEEDS_ATTENTION`).
 6. **The first nights' "bill differs" lines:** if every Shiprocket parcel differs by about 18%, its quotes have no GST in them and
    its bills do. That answers the GST question above.
-7. **`RATE_LIMIT_PER_MINUTE`** is 120 calls per key. Inventory's server sends every shop's screens with one key: raise it before
-   the screens go live.
+7. **`RATE_LIMIT_PER_MINUTE`** is 1200 calls per key (and 60 bookings), for Inventory's one key for every shop. Watch it as shops grow.
 8. **Razorpay:** the live keys, `RAZORPAY_ENVIRONMENT=live`, and the webhook with its secret (README). Without the webhook,
    payments still arrive but a refund made in Razorpay's dashboard is not taken back.
 9. Written permission from both partners to ship for many shops on one account, and the CA's answers.

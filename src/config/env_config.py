@@ -78,8 +78,9 @@ class Settings(BaseSettings):
     # Browser origins allowed to call the API (the admin screen). Comma-separated.
     CORS_ORIGINS: str = "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5175,http://localhost:5175"
     # Requests per minute. Charged calls (booking) have their own, much lower limit.
-    RATE_LIMIT_PER_MINUTE: int = 120
-    BOOKING_RATE_LIMIT_PER_MINUTE: int = 10
+    # Inventory's server calls for every shop with one key: these fit many shops at once.
+    RATE_LIMIT_PER_MINUTE: int = 1200
+    BOOKING_RATE_LIMIT_PER_MINUTE: int = 60
     EVENTS_RATE_LIMIT_PER_MINUTE: int = 300
     AUTH_FAILURE_LIMIT_PER_MINUTE: int = 20
 

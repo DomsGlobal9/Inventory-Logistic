@@ -66,8 +66,8 @@ class SecurityConfig:
     money_keys: List[str] = field(default_factory=list)  # also good for every other call
     production: bool = False
     cors_origins: List[str] = field(default_factory=list)
-    rate_per_minute: int = 120
-    booking_per_minute: int = 10
+    rate_per_minute: int = 1200
+    booking_per_minute: int = 60
     events_per_minute: int = 300
     auth_failures_per_minute: int = 20
 

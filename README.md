@@ -97,8 +97,8 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` and `/api/v1/staff/wallets/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
 | `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
-| `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 120) |
-| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 10): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
+| `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 1200: Inventory calls for every shop with one key) |
+| `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 60): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
 | `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
 | `STORE_REGISTRATION` | `on` = pickup addresses of shops and boutiques are registered with the couriers by themselves. Empty = off |
