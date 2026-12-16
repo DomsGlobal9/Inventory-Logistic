@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:admin": "tsc && vite build --base /admin/ --outDir ../src/admin_page/site --emptyOutDir --mode admin",
     "preview": "vite preview"
   },
   "devDependencies": {
