@@ -185,7 +185,7 @@ money, and they go by themselves once you have recharged and said so on Today.
 4. **One real parcel with each courier company.** So far everything was tested with pretend couriers; only the prices are real.
 5. **The screen to pick a courier** is made by the Inventory team. It must not be switched on before this code is live: the
    older code would book the cheapest at once.
-6. **Addresses that register themselves** are built, and switched off. Before switching on (`STORE_REGISTRATION=on`), try one real
+6. **Addresses that register themselves** are built, and switched off. Before switching on (admin page, Settings), try one real
    store: how long iThink takes to approve, and whether Shiprocket really wants the phone verified, is not known yet.
 7. **A GST bill for clients** is not built. Other shipping platforms give one every month. What must be on it: ask the CA.
 8. **Written permission** from both courier companies to ship for many shops on one account.

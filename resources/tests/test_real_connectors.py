@@ -370,7 +370,7 @@ async def _(w, net):
 @case("a shop's store is registered through both partners' real calls, and used once approved and verified")
 async def _(w, net):
     from src.store_app.services import store_service
-    settings.STORE_REGISTRATION = "on"
+    await w.post("/staff/money/settings", {"store_registration": True, "by": "test"}, method="PUT")
     try:
         store = {"name": "Main Store", "contact_name": "Jyoti", "phone": "9876543210", "email": "a@b.example", "pincode": "500034",
                  "address": "Shop 12, Road No 3, Banjara Hills, Opposite the Old Water Tank, Near City Market, Second Floor"}
@@ -391,7 +391,7 @@ async def _(w, net):
             await w.post(f"/inventory/shops/real-1/stores/s{n}", {**store, "pincode": pin}, method="PUT")
             assert net.warehouses[-1]["city_id"] == city_id and net.warehouses[-1]["pincode"] == pin, net.warehouses[-1]
     finally:
-        settings.STORE_REGISTRATION = ""
+        await w.post("/staff/money/settings", {"store_registration": False, "by": "test"}, method="PUT")
 
 
 @case("a failed delivery is answered at Shiprocket in its own words; what it refuses is said, never taken as done")

@@ -284,6 +284,7 @@ class SettingsChange(BaseModel):
     low_wallet_paise: Optional[int] = Field(None, ge=0, le=MAX_PAISE)
     return_percent: Optional[float] = Field(None, ge=0, le=300)
     cod_enabled: Optional[bool] = None
+    store_registration: Optional[bool] = Field(None, description="Register pickup addresses with the couriers by themselves")
     cod_limit_paise: Optional[int] = Field(None, ge=100, le=MAX_PAISE, description="null = no limit")
     by: str = Name
 

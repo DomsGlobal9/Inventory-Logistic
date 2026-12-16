@@ -58,7 +58,7 @@ class StaffStore(BaseModel):
 
 
 class StaffStoreList(BaseModel):
-    registration_on: bool = Field(..., description="Addresses are registered by themselves on this server (STORE_REGISTRATION)")
+    registration_on: bool = Field(..., description="Addresses are registered by themselves (switched on in Settings)")
     stores: List[StaffStore]
 
 

@@ -5,7 +5,7 @@ courier partners by ourselves, and the store can be used as soon as one of them 
 
 The partners cannot change an address, so a new address is a new row. The old one stays in use until the new one is
 READY. An address the store had before is taken up again, not registered twice. Only what a person has to do goes to
-staff. With STORE_REGISTRATION off, details are kept and no partner is asked.
+staff. Switched off (admin page, Settings), details are kept and no partner is asked.
 """
 import logging
 import re
@@ -196,7 +196,7 @@ class StoreService:
         await self.settle(use)
         rows = await self.list_stores(client_id, location_id)  # none: it was closed at this very moment
         view = rows[0] if rows else self._view(location_id, data["name"][:200] or None, None, [])
-        return view, use if registration_on() else None
+        return view, use if await registration_on() else None
 
     @staticmethod
     def _from_link(link: Dict[str, Any], now) -> Dict[str, Any]:
@@ -240,7 +240,7 @@ class StoreService:
 
     async def register(self, address_id: int, ithink_ids: Optional[Tuple[int, int]] = None, asked: bool = False, first: bool = False) -> None:
         """Add the address to the partners that do not have it. Never raises. `asked`: staff pressed try again."""
-        if not registration_on():
+        if not await registration_on():
             return
         now = utcnow()
         async with get_engine().begin() as conn:  # one at a time
@@ -321,7 +321,7 @@ class StoreService:
 
     async def work(self) -> int:
         """The background round: register what is new or could not be reached, ask about what waits. How many changed."""
-        if not registration_on():
+        if not await registration_on():
             return 0
         now, changed, verified = utcnow(), 0, None
         async with get_engine().connect() as conn:
@@ -376,8 +376,8 @@ class StoreService:
 
     async def retry(self, address_id: int, ithink_ids: Optional[Tuple[int, int]]) -> Dict[str, Any]:
         a = await self._live(address_id)
-        if not registration_on():
-            raise StoreError(409, "Registering addresses is switched off on this server (STORE_REGISTRATION).")
+        if not await registration_on():
+            raise StoreError(409, "Registering addresses is switched off. An owner can switch it on in Settings.")
         if a["ask_shop"]:
             raise StoreError(409, "The shop was asked to correct this address. It goes on by itself once they have.")
         await self.register(address_id, ithink_ids, asked=True)
@@ -385,8 +385,8 @@ class StoreService:
 
     async def refresh(self, address_id: int) -> Dict[str, Any]:
         a = await self._live(address_id)
-        if not registration_on():
-            raise StoreError(409, "Registering addresses is switched off on this server (STORE_REGISTRATION).")
+        if not await registration_on():
+            raise StoreError(409, "Registering addresses is switched off. An owner can switch it on in Settings.")
         try:
             await self.check(a)
         except Exception as exc:

@@ -1,7 +1,7 @@
 // The rules for every wallet. Each change is written down with who made it.
 import { h } from '../core/dom';
 import { button } from '../core/components';
-import { openForm, paise, row, rows, when, type FormDef } from '../core/ui';
+import { ask, openForm, paise, row, rows, when, type FormDef } from '../core/ui';
 import { live, ownerOnly, walletName } from './shared';
 import { addMargin, getSettings, listWallets, saveSettings } from './api';
 import type { MoneySettings } from './types';
@@ -33,6 +33,9 @@ const GROUPS: { title: string; rules: Rule[] }[] = [
     { key: 'low_wallet_paise', title: 'Low balance', says: 'Warn the client when less than this is left.', kind: 'money' },
     { key: 'razorpay_fee_paid_by', title: "Who pays Razorpay's fee", says: 'About 2% and GST, on online payments.', kind: 'choice', options: [{ value: 'shop', label: 'The client', hint: '₹500 paid adds about ₹488.' }, { value: 'scaleezy', label: 'ScaleEzy', hint: '₹500 paid adds ₹500.' }] },
   ] },
+  { title: 'Pickup addresses', rules: [
+    { key: 'store_registration', title: 'Register addresses with the couriers by themselves', says: "Shops' stores and boutiques' addresses go to Shiprocket and iThink without anyone approving them.", kind: 'choice', options: [{ value: 'false', label: 'Off', hint: 'Addresses are kept; nothing is sent.' }, { value: 'true', label: 'On', hint: 'Real addresses go to the real couriers.' }] },
+  ] },
   { title: 'Cash on delivery', rules: [
     { key: 'cod_enabled', title: 'Cash on delivery', says: 'Whether couriers may collect cash.', kind: 'choice', options: [{ value: 'false', label: 'Off' }, { value: 'true', label: 'On' }] },
     { key: 'cod_limit_paise', title: 'Most cash for one parcel', says: 'A parcel above this needs to be paid before.', kind: 'money', empty: 'No limit' },
@@ -51,6 +54,12 @@ function edit(r: Rule, now: MoneySettings, done: () => void): void {
     submit: 'Save',
     save: async (values, money) => {
       const value = r.kind === 'money' ? (values.v ? money.v : null) : r.kind === 'number' ? Number(values.v) : values.v === 'true' ? true : values.v === 'false' ? false : values.v;
+      // Switching registration on sends real addresses to the real couriers, which cannot take them back: asked first.
+      if (r.key === 'store_registration' && value === true && !now.store_registration
+        && !(await ask('Send real addresses to the couriers?', { yes: 'Yes, switch on', danger: true,
+          detail: "From now on every shop's store and boutique's address goes to Shiprocket and iThink by itself, with nobody approving it. The couriers keep an address for good: it can be replaced, not taken back." }))) {
+        return 'Left off. Nothing was sent.';
+      }
       await saveSettings({ [r.key]: value });
       return 'Saved.';
     },

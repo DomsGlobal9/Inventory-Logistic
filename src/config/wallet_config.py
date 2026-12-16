@@ -25,6 +25,8 @@ DEFAULTS = {
     "return_percent": 100,                # return charge when the partner's quote does not give one
     "cod_enabled": True,
     "cod_limit_paise": None,              # most cash one parcel may collect; None = no limit yet
+    # Shops' and boutiques' pickup addresses are registered with the real couriers by themselves (src/store_app).
+    "store_registration": False,
 }
 
 PRICE_VALID_MINUTES = 30          # a price shown at packing can be used this long

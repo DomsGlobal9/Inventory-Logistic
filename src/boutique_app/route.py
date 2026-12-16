@@ -36,7 +36,7 @@ async def list_pickups(boutique_id: str = BOUTIQUE_ID,
 
 @router.post("/boutiques/{boutique_id}/pickups", response_model=PickupView, status_code=status.HTTP_201_CREATED,
              summary="Add a pickup address",
-             description="It waits for Scaleezy's approval (PENDING_APPROVAL); with STORE_REGISTRATION on it is registered by itself (VERIFYING).")
+             description="It waits for Scaleezy's approval (PENDING_APPROVAL); with address registration switched on in Settings it is registered by itself (VERIFYING).")
 async def add_pickup(body: PickupIn, background: BackgroundTasks, boutique_id: str = BOUTIQUE_ID):
     return await boutique_controller.add_pickup(boutique_id, body, background)
 
