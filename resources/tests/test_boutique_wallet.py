@@ -172,7 +172,7 @@ async def run_tests():
 
             print("\n=== TEST 3: a recharge through Checkout is credited once, whoever reports it ===")
             bad = await c.post(f"{API}/boutiques/7/wallet/recharges", json={"amount": 0.5})
-            assert bad.status_code == 400 and "₹1.00" in bad.json()["detail"]
+            assert bad.status_code == 400 and "₹1." in bad.json()["detail"] and ".00" not in bad.json()["detail"]
             assert (await c.post(f"{API}/boutiques/7/wallet/recharges", json={"amount": 500.555})).status_code == 422
             started = await recharge(500)
             co = started["checkout"]

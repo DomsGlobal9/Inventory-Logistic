@@ -44,12 +44,16 @@ function openOnline(w: WalletRow, owner: Owner, done: Done): void {
     save: async (_, m) => {
       const started = await startOnline(owner, m.amount / 100);
       void (async () => {
+        let paid = false;
         try {
-          const paid = await payWithCheckout(started.checkout, { name: walletName(w) });
-          const after = await verifyOnline(owner, started.recharge.id, paid);
+          const answer = await payWithCheckout(started.checkout, { name: walletName(w) });
+          paid = true;
+          const after = await verifyOnline(owner, started.recharge.id, answer);
           toast(after.status === 'PAID' ? `${paise(Math.round((after.credited ?? after.amount) * 100))} added.` : 'Paid. Razorpay is still confirming it.');
         } catch (error) {
-          toast(error instanceof CheckoutClosed ? 'Closed without paying.' : plain(error), error instanceof CheckoutClosed ? 'ok' : 'off');
+          // Paid, and only our confirmation did not come through: the money is safe, and our own check adds it.
+          if (paid) toast('Paid. It is added within a few minutes by itself, or press Check under Online payments.');
+          else toast(error instanceof CheckoutClosed ? 'Closed without paying.' : plain(error), error instanceof CheckoutClosed ? 'ok' : 'off');
         }
         done();
       })();
