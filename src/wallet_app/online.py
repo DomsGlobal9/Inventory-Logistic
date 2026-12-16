@@ -88,7 +88,7 @@ class OnlineRecharges:
         keys = self._keys()
         least = (await rules.current())["min_recharge_paise"]
         if amount < least:
-            raise WalletError(400, f"The smallest recharge is {rupees(least, True)}")
+            raise WalletError(400, f"The smallest recharge is {rupees(least)}.")
         wallet, now = await ledger.wallet_of(owner), utcnow()
         async with get_engine().begin() as conn:
             done = await conn.execute(recharges.insert().values(
