@@ -145,6 +145,7 @@ export interface MoneySettings {
   return_percent: number;
   cod_enabled: boolean;
   cod_limit_paise: number | null;
+  store_registration: boolean;
 }
 export interface SettingsAnswer {
   settings: MoneySettings;

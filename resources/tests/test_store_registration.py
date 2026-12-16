@@ -104,6 +104,11 @@ def case(title, only_postgres=False):
     return add
 
 
+async def switch(w, on):
+    """What an owner does on the admin page, Settings."""
+    await w.post("/staff/money/settings", {"store_registration": on, "by": "Asha"}, method="PUT")
+
+
 async def send(w, shop="lakshmi", store="main", expect=200, **changes):
     r = await w.post(f"/inventory/shops/{shop}/stores/{store}", {**HOME, **changes}, method="PUT", expect=expect)
     assert "hiprocket" not in str(r) and "ithink" not in str(r).lower(), r
@@ -172,16 +177,24 @@ async def _(w, p):
     assert len(p.sr) == 2
 
 
+@case("off unless an owner switches it on in Settings, and who did it is kept")
+async def _(w, p):
+    from src.config.wallet_config import DEFAULTS
+    assert DEFAULTS["store_registration"] is False
+    history = (await w.get("/staff/money/settings"))["history"]
+    assert any(h["name"] == "store_registration" and h["value"] is True and h["by"] == "Asha" for h in history), history
+
+
 @case("switched off: the details are kept and no partner is asked; switched on, it goes by itself")
 async def _(w, p):
-    settings.STORE_REGISTRATION = ""
+    await switch(w, False)
     assert (await send(w))["status"] == "IN_PROGRESS"
     await later(w, hours=5)
     assert p.asked == 0
     row = (await w.get("/staff/stores", show="all"))
     assert row["registration_on"] is False and row["stores"][0]["todo"] is None
     await w.post(f"/staff/stores/{row['stores'][0]['id']}/retry", {"by": "Asha"}, expect=409)
-    settings.STORE_REGISTRATION = "on"
+    await switch(w, True)
     await later(w)
     assert len(p.sr) == len(p.it) == 1
 
@@ -410,12 +423,12 @@ async def _(w, p):
 
 @case("boutique: switched off, staff approve as before; switched on, those waiting go by themselves")
 async def _(w, p):
-    settings.STORE_REGISTRATION = ""
+    await switch(w, False)
     page = await boutique(w)
     assert (await w.post(page, ADDRESS))["status"] == "PENDING_APPROVAL"
     await later(w, hours=1)
     assert p.asked == 0 and (await w.get(page))[0]["status"] == "PENDING_APPROVAL"
-    settings.STORE_REGISTRATION = "on"
+    await switch(w, True)
     await later(w)
     assert (await w.get(page))[0]["status"] == "READY" and len(p.sr) == 1
 
@@ -487,7 +500,7 @@ async def run_tests(only=None):
     db.use_engine(engine)
     print(f"Database: {engine.url.render_as_string(hide_password=True)}\n")
     pickups, couriers, inventory = FakePickups(), FakeCouriers(), FakeInventory()
-    real = store_service.partners, boutique_service.partners, inventory_service.logistics, inventory_service.booking.partners, settings.STORE_REGISTRATION, settings.INVENTORY_EVENTS_SECRET
+    real = store_service.partners, boutique_service.partners, inventory_service.logistics, inventory_service.booking.partners, settings.INVENTORY_EVENTS_SECRET
     store_service.partners = boutique_service.partners = pickups
     inventory_service.logistics = inventory_service.booking.partners = couriers
     settings.INVENTORY_EVENTS_SECRET = SecretStr(SECRET)
@@ -508,9 +521,10 @@ async def run_tests(only=None):
                 await db.create_tables()
                 pickups.reset()
                 couriers.reset()
-                settings.STORE_REGISTRATION = "on"
                 try:
-                    await test(World(client, couriers, inventory, engine), pickups)
+                    w = World(client, couriers, inventory, engine)
+                    await switch(w, True)
+                    await test(w, pickups)
                     print(f"OK    {title}")
                 except Exception as exc:
                     failed.append(title)
@@ -518,7 +532,7 @@ async def run_tests(only=None):
                     where = [f for f in traceback.extract_tb(exc.__traceback__) if "test_store_registration" in f.filename][-1]
                     print(f"FAIL  {title}\n      line {where.lineno}: {where.line}\n      {exc.__class__.__name__}: {str(exc)[:700]}")
     finally:
-        (store_service.partners, boutique_service.partners, inventory_service.logistics, inventory_service.booking.partners, settings.STORE_REGISTRATION,
+        (store_service.partners, boutique_service.partners, inventory_service.logistics, inventory_service.booking.partners,
          settings.INVENTORY_EVENTS_SECRET) = real
         partners.after_booking = kept
         await db.close_engine()

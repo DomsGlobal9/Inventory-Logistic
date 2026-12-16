@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 import httpx
 from src.config.boutique_config import PICKUP_NAME_PREFIX
-from src.config.env_config import settings
 from src.inventory_app.partners import describe_error
 from src.inventory_app.repository import utcnow
 from src.ithink_app.ithink_client import IThinkCredentialsError, IThinkUnavailableError
@@ -29,9 +28,10 @@ NOT_REACHED = (ShiprocketUnavailableError, IThinkUnavailableError, ShiprocketCre
 Save = Callable[[Dict[str, Any]], Awaitable[None]]
 
 
-def registration_on() -> bool:
-    """Addresses are registered by themselves only where this is switched on: never by an ordinary deploy."""
-    return settings.STORE_REGISTRATION.strip().lower() in ("on", "true", "1", "yes")
+async def registration_on() -> bool:
+    """Addresses are registered by themselves only when an owner switched it on (admin page, Settings). Off by default."""
+    from src.wallet_app import rules  # its tables, not at import time
+    return bool((await rules.current())["store_registration"])
 
 
 def no_free_name(pickup_id: Any) -> ValueError:

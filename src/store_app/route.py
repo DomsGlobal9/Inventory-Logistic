@@ -44,7 +44,7 @@ async def close_store(client_id: ClientId, location_id: LocationId):
 
 @staff.get("", response_model=StaffStoreList, summary="Store addresses: those with something to do, waiting, ready, or all")
 async def staff_list(show: Literal["todo", "waiting", "ready", "all"] = "todo"):
-    return {"registration_on": registration_on(), "stores": await _call(store_service.staff_list(show))}
+    return {"registration_on": await registration_on(), "stores": await _call(store_service.staff_list(show))}
 
 
 @staff.post("/{address_id}/retry", response_model=StaffStore, summary="Register it again with the partners that do not have it (free)")

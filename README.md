@@ -101,7 +101,6 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 | `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 60): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
 | `EVENTS_RATE_LIMIT_PER_MINUTE` | Inventory's parcel events per minute per address (default 300) |
-| `STORE_REGISTRATION` | `on` = pickup addresses of shops and boutiques are registered with the couriers by themselves. Empty = off |
 | `CORS_ORIGINS` | Browser origins allowed to call the API (the admin screen) |
 
 - **Answers:** `401` no or wrong key · `429` over a limit, with `Retry-After` (seconds) · `503` production with no key configured
@@ -188,9 +187,9 @@ python resources/tests/test_shipping_wallet.py   # offline: fake couriers; WALLE
 
 ### Pickup addresses that register themselves (shops and boutiques)
 
-A courier collects only from an address registered with it. With **`STORE_REGISTRATION=on`** a complete address is registered
+A courier collects only from an address registered with it. When an owner switches it on (admin page, **Settings**, *Register addresses with the couriers by themselves*; it asks first) a complete address is registered
 with Shiprocket and iThink by itself (free), and can be used as soon as **one** of them can collect from it.
-**Off by default:** details are kept and no partner is asked, so an ordinary deploy never registers anything.
+**Off by default:** details are kept and no partner is asked. It is kept in the database with who changed it, so no Render setting is needed.
 
 | Method | Endpoint | Who | Description |
 |---|---|---|---|
@@ -217,7 +216,7 @@ python resources/tests/test_store_registration.py   # offline: pretend partners;
 
 Every CRM-B boutique ships on Scaleezy's own Shiprocket and iThink accounts, so this service keeps the record of
 which pickup address belongs to which boutique (tables `boutiques`, `boutique_pickups`). A boutique adds an address
-→ **PENDING_APPROVAL** → Scaleezy staff approve it (with `STORE_REGISTRATION=on` nobody has to) → we register it with every partner (free) → **VERIFYING** →
+→ **PENDING_APPROVAL** → Scaleezy staff approve it (with address registration switched on in Settings, nobody has to) → we register it with every partner (free) → **VERIFYING** →
 **READY** once any partner can collect from it (or **REJECTED**, with a reason the boutique sees). Partner names:
 `SCZ-<pickup id> <boutique>` in Shiprocket, `<boutique> (SCZ-<pickup id>)` in iThink.
 
@@ -577,7 +576,7 @@ flowchart TD
 ### A. ScaleEzy staff: start a shop
 
 1. Switch Logistics on for the shop: `PUT S`.
-2. Its stores register themselves (`STORE_REGISTRATION=on`); staff see only those with something to do: Clients, *Store
+2. Its stores register themselves (switched on in Settings); staff see only those with something to do: Clients, *Store
    addresses*. Or link one by hand: `PUT S/pickups/{location_id}`. Until then its parcels say "ScaleEzy is setting up courier pickups".
 3. 💰 Open its wallet and switch it on: `PUT M/wallets/by-owner`, then `PATCH M/wallets/{id}` with `enforced: true`.
 4. 💰 If needed, give it its own margin (`POST M/margins`) or extra limit (`PATCH M/wallets/{id}`).
@@ -649,7 +648,7 @@ This cash is never mixed into the wallet. A shop's shipping debt is taken from i
 
 ### G. Boutique (CRM-B)
 
-1. Add a pickup address: `POST B/pickups`. Staff approve it (or nobody, with `STORE_REGISTRATION=on`), and it turns `READY` once a partner can collect there.
+1. Add a pickup address: `POST B/pickups`. Staff approve it (or nobody, with address registration switched on in Settings), and it turns `READY` once a partner can collect there.
 2. On an order, enter the box and weight and compare couriers: `GET B/quotes`. 💰 The prices are ours, all included.
 3. Choose one and book: `POST B/shipments`. 💰 Too little in the wallet: it says how much to add, and nothing is sent.
 4. Print the label, follow the parcel, cancel, try again or return: `B/shipments/{id}/...`.
