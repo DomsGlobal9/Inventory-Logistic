@@ -121,7 +121,9 @@ python resources/tests/test_staff_login.py    # offline: signing in, owners and 
 
 ### The admin screen (`frontend/`)
 
-For ScaleEzy's own staff, on a computer or a phone:
+For ScaleEzy's own staff, on a computer or a phone. **Live at `https://inventory-logistic.onrender.com/admin`**, served by this
+same server from `src/admin_page/site/`. After changing anything in `frontend/`, rebuild it before pushing:
+`cd frontend && npm run build:admin` (`test_admin_page.py` fails when the built page is older than the code).
 
 | Menu | What is there |
 |---|---|

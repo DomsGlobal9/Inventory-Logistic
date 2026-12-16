@@ -3,6 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from src.config.security_config import API_KEY_HEADER, PROTECTED_PREFIX, SIGNED_PATHS, security_config
 from src.core.access_guard import AccessGuard
 from src.main_router import main_router
@@ -18,6 +20,8 @@ from src.wallet_app.razorpay_client import razorpay_client
 from src.wallet_app.worker import money_worker
 
 logger = logging.getLogger(__name__)
+
+ADMIN_PAGE = Path(__file__).resolve().parent / "admin_page" / "site"
 
 
 @asynccontextmanager
@@ -72,6 +76,9 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(main_router)
+    # The staff admin page (frontend/, built with `npm run build:admin`), from this same server: /admin.
+    if ADMIN_PAGE.is_dir():
+        app.mount("/admin", StaticFiles(directory=ADMIN_PAGE, html=True), name="admin")
     _document_api_key(app)
 
     @app.head("/", include_in_schema=False)  # how Render asks whether we are up
