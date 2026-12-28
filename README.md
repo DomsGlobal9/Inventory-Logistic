@@ -119,6 +119,12 @@ python resources/tests/test_api_security.py   # offline: a stand-in app, no part
 python resources/tests/test_staff_login.py    # offline: signing in, owners and staff
 ```
 
+### Running it as a container
+
+`docker build -t logistics .` (the admin page must be built first, see below). Give the settings when it starts, with
+`ENVIRONMENT=production` on a live server, and run **one** container. For a health check use `GET /api/v1/auth/state`: it reads the
+database, `/` does not.
+
 ### The admin screen (`frontend/`)
 
 For ScaleEzy's own staff, on a computer or a phone. **Live at `https://inventory-logistic.onrender.com/admin`**, served by this
