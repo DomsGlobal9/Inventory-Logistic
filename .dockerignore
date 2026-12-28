@@ -1,0 +1,13 @@
+# Nothing goes into the image unless it is named here, so a settings file, a key or a local database never does.
+*
+!requirements.txt
+!src
+!resources
+resources/*
+!resources/csv
+!resources/json
+**/.env
+**/.env.*
+**/*.pem
+**/*.sqlite3*
+**/__pycache__
