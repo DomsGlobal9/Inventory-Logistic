@@ -51,7 +51,7 @@ def _header(scope: Scope, name: str) -> str:
 
 
 def client_ip(scope: Scope) -> str:
-    """The caller's address. Behind Render's proxy it is the last X-Forwarded-For entry
+    """The caller's address. Behind our proxy it is the last X-Forwarded-For entry
     (the one the proxy added; earlier entries are whatever the caller sent)."""
     forwarded = _header(scope, "x-forwarded-for")
     if forwarded:

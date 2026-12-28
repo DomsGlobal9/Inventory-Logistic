@@ -234,7 +234,7 @@ Most serious first.
 6. **Confusing names.** `core/db.py` and `core/database.py` are different things with nearly the same name.
 7. **Thin layers.** Each feature has five files even when it does little. 23 of the 39 `controller.py` and `repository.py` files are under 25 lines. It is consistent, so this is a small cost.
 8. **Tests are plain scripts.** They run one at a time with `python resources/tests/...`, and pytest is not used, so there is no single command to run them all. Some have `--live` modes, and `--live-write` creates real orders with the partner.
-9. **Deployment lives outside the repo.** There is no Docker or Render config.
+9. **Deployment lives outside the repo.** The live server (since 28 Dec 2026: our own, https://logistics-api.domsglobal.co) keeps its settings; the repo has only the `Dockerfile`.
 10. **Adding a third partner touches two places.** It needs a new provider in `logistics_app/providers/` and changes in `inventory_app/partners.py`. This is fine at two partners and only worth revisiting at a third.
 
 **Good news:**

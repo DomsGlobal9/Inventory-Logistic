@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     ITHINK_SECRET_KEY: SecretStr = SecretStr("")
 
     # ScaleEzy Inventory (values come from .env). See src/config/inventory_config.py.
-    INVENTORY_BASE_URL: str = "https://inventory-backend-1-ym8d.onrender.com/api/v1/internal/modules/logistics"
+    INVENTORY_BASE_URL: str = "https://inventory-api.domsglobal.co/api/v1/internal/modules/logistics"
     INVENTORY_JWT_ISSUER: str = "scaleezy-logistics"
     INVENTORY_JWT_KEY_ID: str = ""
     INVENTORY_JWT_SUBJECT: str = "logistics-backend"
