@@ -96,7 +96,8 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 |---|---|
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` and `/api/v1/staff/wallets/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
-| `ENVIRONMENT` | `production` makes keys mandatory. Running on Render (`RENDER` set) does the same |
+| `SUPERADMIN_CONSOLE_KEY` | ScaleEzy Super Admin's key for its private signed door, `/api/internal/superadmin/...` (`src/core/super_admin_door.py`). The same value on both servers, 32 letters or more. Empty = the door is closed |
+| `ENVIRONMENT` | `production` makes keys mandatory. Must be set on our own server |
 | `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 1200: Inventory calls for every shop with one key) |
 | `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 60): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
 | `AUTH_FAILURE_LIMIT_PER_MINUTE` | Wrong-key attempts per minute per address (default 20), so a key can't be guessed |
@@ -125,9 +126,18 @@ python resources/tests/test_staff_login.py    # offline: signing in, owners and 
 `ENVIRONMENT=production` on a live server, and run **one** container. For a health check use `GET /api/v1/auth/state`: it reads the
 database, `/` does not.
 
+### Going live
+
+The live server is `https://logistics-api.domsglobal.co`. **Every push to `main` goes live by itself** in about a minute; if its health
+check fails, the old version comes back. Before a push:
+
+- put any new setting on the server first (`.env` is not in the repo);
+- build the admin page (`cd frontend && npm run build:admin`);
+- list a new column of an existing table in `ADDED_COLUMNS` (`src/core/db.py`). A push that changes that file waits for the owner.
+
 ### The admin screen (`frontend/`)
 
-For ScaleEzy's own staff, on a computer or a phone. **Live at `https://inventory-logistic.onrender.com/admin`**, served by this
+For ScaleEzy's own staff, on a computer or a phone. **Live at `https://logistics-api.domsglobal.co/admin`**, served by this
 same server from `src/admin_page/site/`. After changing anything in `frontend/`, rebuild it before pushing:
 `cd frontend && npm run build:admin` (`test_admin_page.py` fails when the built page is older than the code).
 
@@ -197,7 +207,7 @@ python resources/tests/test_shipping_wallet.py   # offline: fake couriers; WALLE
 
 A courier collects only from an address registered with it. When an owner switches it on (admin page, **Settings**, *Register addresses with the couriers by themselves*; it asks first) a complete address is registered
 with Shiprocket and iThink by itself (free), and can be used as soon as **one** of them can collect from it.
-**Off by default:** details are kept and no partner is asked. It is kept in the database with who changed it, so no Render setting is needed.
+**Off by default:** details are kept and no partner is asked. It is kept in the database with who changed it, so no server setting is needed.
 
 | Method | Endpoint | Who | Description |
 |---|---|---|---|

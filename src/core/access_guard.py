@@ -11,6 +11,8 @@
 - People on the admin page sign in (src/staff_app) and send their sign-in as Authorization: Bearer. Owners may
   do everything, staff everything but change wallet money. Whatever they send as `by` is replaced by who they
   are, so nobody can sign with another name.
+- ScaleEzy Super Admin comes through its own signed door (src/core/super_admin_door.py) as a person: its super
+  admins are owners here, the others staff.
 - Limits per minute: every call per key; charged calls (booking) far lower per key; wrong
   keys per address, so a key cannot be guessed by trying many.
 - The root health check and the API docs stay open; they hold nothing secret.
@@ -30,6 +32,7 @@ from src.config.security_config import (
     API_KEY_HEADER, CHARGED_ENDPOINTS, MONEY_PREFIXES, NEW_PASSWORD_PREFIX, PROTECTED_PREFIX, RATE_WINDOW_SECONDS, SIGN_IN_PATHS, STAFF_MAY,
     PERSON_PER_MINUTE, SIGN_IN_PER_MINUTE, SIGNED_PATHS, SecurityConfig, security_config,
 )
+from src.core import super_admin_door
 from src.core.rate_limit import RateLimiter
 from src.staff_app.passwords import TOKEN_PREFIX
 from src.staff_app.services import OWNER, signature, staff_service
@@ -51,7 +54,7 @@ def _header(scope: Scope, name: str) -> str:
 
 
 def client_ip(scope: Scope) -> str:
-    """The caller's address. Behind Render's proxy it is the last X-Forwarded-For entry
+    """The caller's address. Behind our proxy it is the last X-Forwarded-For entry
     (the one the proxy added; earlier entries are whatever the caller sent)."""
     forwarded = _header(scope, "x-forwarded-for")
     if forwarded:
@@ -141,6 +144,9 @@ class AccessGuard:
             await self.app(scope, receive, send)
             return
         method, path = scope["method"].upper(), scope["path"]
+        if path.startswith(super_admin_door.DOOR_PREFIX):
+            await self.super_admin(method, path, scope, receive, send)
+            return
         if path.startswith(PROTECTED_PREFIX) and method != "OPTIONS" and presented_key(scope).startswith(TOKEN_PREFIX):
             refusal = await self.check_person(method, path, scope)
             if refusal is None and method != "GET" and not path.startswith(NEW_PASSWORD_PREFIX):
@@ -151,6 +157,38 @@ class AccessGuard:
             await refusal(scope, receive, send)
             return
         await self.app(scope, receive, send)
+
+    async def super_admin(self, method: str, path: str, scope: Scope, receive: Receive, send: Send) -> None:
+        body, more = b"", True
+        while more:
+            message = await receive()
+            if message["type"] != "http.request":
+                return  # gone before it finished asking
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > super_admin_door.MAX_BODY_BYTES:
+                await _refuse(413, "The request is too big.")(scope, receive, send)
+                return
+        headers = {name.decode("latin-1").lower(): value.decode("latin-1").strip() for name, value in scope.get("headers") or []}
+        person, status, detail, code = super_admin_door.check(
+            self.config.super_admin_key, method, path, (scope.get("query_string") or b"").decode("latin-1"), headers, body)
+        if person is None:
+            await JSONResponse({"detail": detail, "code": code}, status_code=status)(scope, receive, send)
+            return
+        rest = path[len(super_admin_door.DOOR_PREFIX):]
+        if rest.rstrip("/") == "ping":
+            await JSONResponse({"module": "logistics", "version": 1})(scope, receive, send)
+            return
+        inside = PROTECTED_PREFIX + rest
+        refusal = self.check_allowed(method, inside, person)
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
+        # The routes see their own address, as if the person had called it from our admin page.
+        raw = (scope.get("raw_path") or b"").replace(super_admin_door.DOOR_PREFIX.encode(), PROTECTED_PREFIX.encode(), 1)
+        scope = {**scope, "path": inside, "raw_path": raw or inside.encode(), "state": {**(scope.get("state") or {}), "staff": person}}
+        whole = _once({"type": "http.request", "body": body, "more_body": False}, receive)
+        await self.app(scope, whole if method == "GET" else await _signed_with(signature(person), inside, whole), send)
 
     async def check_person(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
         """The same for someone signed in to the admin page. They are put into request.state.staff."""
@@ -163,14 +201,17 @@ class AccessGuard:
         if person is None:
             wait = self.auth_failures.hit(f"ip:{ip}")
             return self._too_many(wait, path, f"ip:{ip}") if wait else _refuse(401, "Your sign-in has ended. Please sign in again.")
-        caller = f"staff:{person['id']}"
         if person["must_change_password"] and not path.startswith(NEW_PASSWORD_PREFIX):
             return _refuse(403, "Choose your own password first.")
+        scope.setdefault("state", {})["staff"] = person
+        return self.check_allowed(method, path, person)
+
+    def check_allowed(self, method: str, path: str, person: Dict[str, Any]) -> Optional[JSONResponse]:
+        """What this person may do here, and how often."""
         if _money(path) and method != "GET" and person["role"] != OWNER and not STAFF_MAY.match(path):
             logger.warning("Refused %s %s: %s is not an owner", method, path, person["email"])
             return _refuse(403, "Only an owner can change wallet money. Ask an owner to do this.")
-        scope.setdefault("state", {})["staff"] = person
-        return self._limits(method, path, caller, self.people)
+        return self._limits(method, path, f"staff:{person['id']}", self.people)
 
     def check(self, method: str, path: str, scope: Scope) -> Optional[JSONResponse]:
         """None to let the request through, or the response that refuses it."""

@@ -81,7 +81,7 @@ def create_app() -> FastAPI:
         app.mount("/admin", StaticFiles(directory=ADMIN_PAGE, html=True), name="admin")
     _document_api_key(app)
 
-    @app.head("/", include_in_schema=False)  # how Render asks whether we are up
+    @app.head("/", include_in_schema=False)  # some health checks ask with HEAD
     @app.get("/")
     async def root():
         return {

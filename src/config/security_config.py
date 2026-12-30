@@ -64,6 +64,7 @@ def _usable_keys(raw: str, name: str = "LOGISTICS_API_KEYS") -> List[str]:
 class SecurityConfig:
     api_keys: List[str] = field(default_factory=list)
     money_keys: List[str] = field(default_factory=list)  # also good for every other call
+    super_admin_key: str = ""  # empty: the door for ScaleEzy Super Admin is closed
     production: bool = False
     cors_origins: List[str] = field(default_factory=list)
     rate_per_minute: int = 1200
@@ -81,6 +82,7 @@ def load() -> SecurityConfig:
     return SecurityConfig(
         api_keys=_usable_keys(settings.LOGISTICS_API_KEYS.get_secret_value()),
         money_keys=_usable_keys(settings.LOGISTICS_MONEY_KEYS.get_secret_value(), "LOGISTICS_MONEY_KEYS"),
+        super_admin_key=next(iter(_usable_keys(settings.SUPERADMIN_CONSOLE_KEY.get_secret_value(), "SUPERADMIN_CONSOLE_KEY")), ""),
         production=settings.ENVIRONMENT.strip().lower() == "production" or bool(os.environ.get("RENDER")),
         cors_origins=_split(settings.CORS_ORIGINS),
         rate_per_minute=settings.RATE_LIMIT_PER_MINUTE,

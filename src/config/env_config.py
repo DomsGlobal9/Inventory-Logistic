@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     ITHINK_SECRET_KEY: SecretStr = SecretStr("")
 
     # ScaleEzy Inventory (values come from .env). See src/config/inventory_config.py.
-    INVENTORY_BASE_URL: str = "https://inventory-backend-1-ym8d.onrender.com/api/v1/internal/modules/logistics"
+    INVENTORY_BASE_URL: str = "https://inventory-api.domsglobal.co/api/v1/internal/modules/logistics"
     INVENTORY_JWT_ISSUER: str = "scaleezy-logistics"
     INVENTORY_JWT_KEY_ID: str = ""
     INVENTORY_JWT_SUBJECT: str = "logistics-backend"
@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # Keys that may also use /staff/money/... (they add and take wallet money). Give one to the
     # Platform Console's server only. Empty = those calls are refused wherever keys are required.
     LOGISTICS_MONEY_KEYS: SecretStr = SecretStr("")
+    # ScaleEzy Super Admin's key for its private door (src/core/super_admin_door.py): the same value on both
+    # servers, 32 letters or more, never anywhere else. Empty = the door is closed.
+    SUPERADMIN_CONSOLE_KEY: SecretStr = SecretStr("")
     # The first person who may sign in to the admin page (src/staff_app). They choose their own password at
     # the first sign-in. Changing STAFF_FIRST_PASSWORD later resets that account: the way back in.
     STAFF_FIRST_EMAIL: str = ""
