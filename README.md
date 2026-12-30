@@ -96,6 +96,7 @@ Every `/api/v1/...` call needs an API key in the `X-API-Key` header (or `Authori
 |---|---|
 | `LOGISTICS_API_KEYS` | Accepted keys, comma-separated. Each at least 32 characters (shorter ones are ignored). Make one with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `LOGISTICS_MONEY_KEYS` | Keys that may also use `/api/v1/staff/money/...` and `/api/v1/staff/wallets/...` (add, take and pay out wallet money). Only for the Platform Console's server. Empty = those calls are refused (403) |
+| `SUPERADMIN_CONSOLE_KEY` | ScaleEzy Super Admin's key for its private signed door, `/api/internal/superadmin/...` (`src/core/super_admin_door.py`). The same value on both servers, 32 letters or more. Empty = the door is closed |
 | `ENVIRONMENT` | `production` makes keys mandatory. Must be set on our own server |
 | `RATE_LIMIT_PER_MINUTE` | Calls per minute per key (default 1200: Inventory calls for every shop with one key) |
 | `BOOKING_RATE_LIMIT_PER_MINUTE` | Charged calls per minute per key (default 60): `POST /logistics/shipments`, `/shiprocket/courier/assign-awb`, `/ithink/orders`, `/inventory/parcels/{id}/book-again`, a shop's `book-again` / `accept-price` |
